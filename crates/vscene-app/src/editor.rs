@@ -266,7 +266,7 @@ impl Editor {
             Some(d) => match d.output.as_str() {
                 own_screen::OUTPUT => "Own screen",
                 "window" => "Window",
-                "off" => "No output",
+                "off" => "Choose an output",
                 _ => "Full screen",
             },
         };
