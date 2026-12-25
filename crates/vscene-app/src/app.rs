@@ -24,6 +24,7 @@ use winit::window::{Window, WindowId};
 
 use crate::editor::Editor;
 use crate::painter::{Painter, TextureStore};
+use crate::theme;
 
 pub const PREVIEW: TextureId = TextureId::User(1);
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(33);
@@ -175,7 +176,7 @@ impl App {
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0))
             .with_min_inner_size(winit::dpi::LogicalSize::new(800.0, 500.0));
         let window = Arc::new(event_loop.create_window(attributes)?);
-        self.egui.set_theme(egui::Theme::Dark);
+        theme::apply(&self.egui);
         let input = egui_winit::State::new(
             self.egui.clone(),
             ViewportId::ROOT,
