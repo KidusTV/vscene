@@ -3,7 +3,10 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use egui::{Button, Color32, ComboBox, DragValue, RichText, ScrollArea, Slider, Ui};
+use egui::{
+    pos2, vec2, Align2, Button, Color32, ComboBox, CornerRadius, DragValue, Rect, Response, RichText, ScrollArea,
+    Sense, Slider, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, WidgetType,
+};
 use vscene_core::{free_id, parse_color, Align, Config, Crop, Display, Effect, Fit, Layer, Scene, Source};
 use vscene_win::gpu::Texture;
 use vscene_win::shared::{lock, Preview, Status, UiEvent};
@@ -12,8 +15,8 @@ use vscene_win::{desktop, own_screen};
 
 use crate::canvas::Canvas;
 use crate::screen::ScreenSetup;
+use crate::theme::{ACCENT, ON_WARNING, SECONDARY, SELECTED, WARNING};
 
-const WARNING: Color32 = Color32::from_rgb(240, 180, 80);
 const SIZES: [(u32, u32); 5] = [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3840, 2160)];
 const RATES: [u32; 6] = [30, 50, 60, 75, 120, 144];
 
@@ -27,12 +30,19 @@ pub struct Editor {
     pub problem: Option<String>,
 }
 
+/// Id of the layer that is being dragged in the layer list.
+struct DraggedLayer(String);
+
 /// A text field that only applies its value once the user is done, so half-typed values never
 /// reach the engine.
 fn text_field(ui: &mut Ui, salt: &str, value: &mut String, hint: &str) -> bool {
     let id = ui.id().with(salt);
     let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.clone());
-    let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(hint).desired_width(f32::INFINITY));
+    let r = ui.add(
+        egui::TextEdit::singleline(&mut text)
+            .hint_text(RichText::new(hint).color(SECONDARY))
+            .desired_width(f32::INFINITY),
+    );
     if r.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, text));
         return false;
@@ -189,7 +199,11 @@ impl Editor {
             });
             ui.menu_button("Profiles", |ui| {
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.profile_name).hint_text("name").desired_width(120.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.profile_name)
+                            .hint_text(RichText::new("name").color(SECONDARY))
+                            .desired_width(120.0),
+                    );
                     let ok = !self.profile_name.is_empty();
                     if ui.add_enabled(ok, Button::new("Save current setup")).clicked() {
                         let r = self.shared.store.save_profile(&self.profile_name, config);
@@ -200,7 +214,7 @@ impl Editor {
                 ui.separator();
                 let names = self.shared.store.profiles();
                 if names.is_empty() {
-                    ui.weak("No saved profiles");
+                    ui.colored_label(SECONDARY, "No saved profiles");
                 }
                 for name in names {
                     if ui.button(format!("Load {name}")).clicked() {
@@ -241,10 +255,11 @@ impl Editor {
                 self.screen.size_hint(ui, &self.display, d);
             }
             let paused = self.shared.privacy.load(Ordering::Relaxed);
-            let label = if paused { RichText::new("Resume output").color(WARNING) } else { "Pause output".into() };
-            if ui.button(label).on_hover_text("Shows a neutral picture on all outputs").clicked() {
-                self.shared.set_privacy(!paused);
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if pause_button(ui, paused, config.hotkeys.privacy.trim()).clicked() {
+                    self.shared.set_privacy(!paused);
+                }
+            });
         });
     }
 
@@ -302,10 +317,10 @@ impl Editor {
                     add(config, copy);
                 }
             }
-            if let Some(id) = active.filter(|_| ids.len() > 1) {
+            if let Some((id, name)) = ids.iter().find(|s| ids.len() > 1 && active.as_ref() == Some(&s.0)) {
                 ui.menu_button("Delete", |ui| {
-                    if ui.button("Really delete this scene").clicked() {
-                        config.scenes.remove(&id);
+                    if ui.button(format!("Delete \"{}\"", shorten(name, 40))).clicked() {
+                        config.scenes.remove(id);
                         ui.close_menu();
                     }
                 });
@@ -320,32 +335,47 @@ impl Editor {
             ui.heading("Layers");
             ui.menu_button("+ Add", |ui| self.add_menu(ui, scene, size));
         });
-        let mut swap = None;
+        let mut moved = None;
         let count = scene.layers.len();
         for i in (0..count).rev() {
             let l = &mut scene.layers[i];
+            let error = status.layers.get(&format!("{scene_id}/{}", l.id));
+            let r = ui
+                .horizontal(|ui| {
+                    ui.checkbox(&mut l.visible, "").on_hover_text("Visible");
+                    layer_row(ui, l, self.layer.as_ref() == Some(&l.id), error.is_some())
+                })
+                .inner
+                .on_hover_text(error.map_or(l.source.kind(), |e| e));
+            if r.clicked() {
+                self.layer = Some(l.id.clone());
+            }
+            r.dnd_set_drag_payload(DraggedLayer(l.id.clone()));
+            if let Some(dragged) = r.dnd_hover_payload::<DraggedLayer>() {
+                // The list shows the top layer first, so the upper half of a row means "above it".
+                let above = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.y < r.rect.center().y);
+                let y = if above { r.rect.top() - 1.0 } else { r.rect.bottom() + 1.0 };
+                ui.painter().hline(r.rect.x_range(), y, Stroke::new(2.0_f32, ACCENT));
+                if r.dnd_release_payload::<DraggedLayer>().is_some() {
+                    moved = Some((dragged.0.clone(), if above { i + 1 } else { i }));
+                }
+            }
+        }
+        if let Some((id, slot)) = moved {
+            if let Some(from) = scene.layer_index(&id) {
+                scene.move_layer(from, slot);
+            }
+            self.layer = Some(id);
+        }
+        if let Some(i) = self.layer.as_ref().and_then(|id| scene.layer_index(id)) {
+            // Dragging needs a steady hand, so the order can also be changed with buttons.
             ui.horizontal(|ui| {
-                ui.checkbox(&mut l.visible, "").on_hover_text("Visible");
-                if ui.add_enabled(i + 1 < count, Button::new("⬆").small()).on_hover_text("Move up").clicked() {
-                    swap = Some((i, i + 1));
-                }
-                if ui.add_enabled(i > 0, Button::new("⬇").small()).on_hover_text("Move down").clicked() {
-                    swap = Some((i, i - 1));
-                }
-                let error = status.layers.get(&format!("{scene_id}/{}", l.id));
-                let mut text = RichText::new(shorten(&l.id, 20));
-                if error.is_some() {
-                    text = text.color(WARNING);
-                }
-                let r = ui.selectable_label(self.layer.as_ref() == Some(&l.id), text);
-                let r = r.on_hover_text(error.map_or(l.source.kind(), |e| e));
-                if r.clicked() {
-                    self.layer = Some(l.id.clone());
+                if ui.add_enabled(i + 1 < count, Button::new("Move up")).clicked() {
+                    scene.move_layer(i, i + 2);
+                } else if ui.add_enabled(i > 0, Button::new("Move down")).clicked() {
+                    scene.move_layer(i, i - 1);
                 }
             });
-        }
-        if let Some((a, b)) = swap {
-            scene.layers.swap(a, b);
         }
         if let Some(i) = self.layer.as_ref().and_then(|id| scene.layer_index(id)) {
             ui.horizontal(|ui| {
@@ -465,13 +495,104 @@ impl Editor {
             });
         });
         if removable {
+            let name = shorten(&d.name, 40);
+            let label = match config.scenes.values().filter(|s| s.target_display == self.display).count() {
+                0 => format!("Delete \"{name}\""),
+                1 => format!("Delete \"{name}\" and its scene"),
+                n => format!("Delete \"{name}\" and its {n} scenes"),
+            };
             ui.menu_button("Delete display", |ui| {
-                if ui.button("Really delete it and its scenes").clicked() {
+                if ui.button(label).clicked() {
                     config.displays.remove(&self.display);
                     config.scenes.retain(|_, s| s.target_display != self.display);
                     ui.close_menu();
                 }
             });
+        }
+    }
+}
+
+/// The menu bar draws plain buttons like menu entries, so this one brings its own colors.
+fn pause_button(ui: &mut Ui, paused: bool, hotkey: &str) -> Response {
+    let (label, text, fill) = match paused {
+        true => ("Resume output", ON_WARNING, WARNING),
+        false => ("Pause output", Color32::WHITE, SELECTED),
+    };
+    ui.spacing_mut().button_padding = vec2(10.0, 3.0);
+    let mut button = Button::new(RichText::new(label).color(text).strong()).fill(fill);
+    if !hotkey.is_empty() {
+        button = button.shortcut_text(RichText::new(hotkey).color(text));
+    }
+    let hint = match paused {
+        true => "All outputs show \"Paused\". Click to show the scene again",
+        false => "Shows \"Paused\" instead of the scene on all outputs",
+    };
+    ui.add(button).on_hover_text(hint)
+}
+
+/// A selectable entry of the layer list that can also be dragged.
+fn layer_row(ui: &mut Ui, l: &Layer, selected: bool, problem: bool) -> Response {
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), selected, &l.id));
+    let fill = match (selected, r.hovered() || r.dragged()) {
+        (true, _) => SELECTED,
+        (false, true) => ui.visuals().widgets.hovered.weak_bg_fill,
+        _ => Color32::TRANSPARENT,
+    };
+    let painter = ui.painter().with_clip_rect(rect.expand(2.0).intersect(ui.clip_rect()));
+    painter.rect_filled(rect, 2.0, fill);
+    if r.has_focus() {
+        painter.rect_stroke(rect, 2.0, Stroke::new(1.0_f32, ACCENT), StrokeKind::Outside);
+    }
+    let color = match (selected, problem, l.visible) {
+        (true, false, _) => Color32::WHITE,
+        (_, true, _) => WARNING,
+        (_, _, true) => ui.visuals().widgets.inactive.fg_stroke.color,
+        _ => SECONDARY,
+    };
+    let icon = Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), vec2(13.0, 11.0));
+    source_icon(&painter, icon, &l.source, color);
+    let font = TextStyle::Button.resolve(ui.style());
+    painter.text(pos2(rect.left() + 25.0, rect.center().y), Align2::LEFT_CENTER, shorten(&l.id, 26), font, color);
+    r
+}
+
+/// Drawn instead of written, because the built-in font has no matching symbols for all sources.
+fn source_icon(painter: &egui::Painter, r: Rect, source: &Source, color: Color32) {
+    let line = Stroke::new(1.0_f32, color);
+    let frame = |r: Rect| painter.rect_stroke(r, 1.0, line, StrokeKind::Inside);
+    match source {
+        Source::Window { .. } => {
+            frame(r);
+            painter.rect_filled(Rect::from_min_size(r.min, vec2(r.width(), 3.5)), CornerRadius::ZERO, color);
+        }
+        Source::Monitor { .. } => {
+            frame(Rect::from_min_max(r.min, pos2(r.right(), r.bottom() - 3.0)));
+            painter.vline(r.center().x, r.bottom() - 3.0..=r.bottom(), line);
+            painter.hline(r.center().x - 3.0..=r.center().x + 3.0, r.bottom(), line);
+        }
+        Source::Image { .. } => {
+            frame(r);
+            let at = |x: f32, y: f32| r.min + vec2(x, y);
+            painter.line(vec![at(1.5, 9.0), at(5.0, 5.0), at(7.5, 7.5), at(9.0, 6.0), at(11.5, 9.0)], line);
+            painter.circle_filled(at(9.0, 3.5), 1.2, color);
+        }
+        Source::Text { .. } => {
+            painter.hline(r.left() + 2.0..=r.right() - 2.0, r.top() + 1.0, Stroke::new(2.0_f32, color));
+            painter.vline(r.center().x, r.y_range(), Stroke::new(2.0_f32, color));
+        }
+        Source::Color { color: value } => {
+            let [red, green, blue, _] = parse_color(value).unwrap_or([1.0; 4]).map(|v| (v * 255.0).round() as u8);
+            painter.rect_filled(r, 1.0, Color32::from_rgb(red, green, blue));
+            frame(r);
+        }
+        Source::Redact { .. } => {
+            let cell = vec2(r.width() / 4.0, r.height() / 3.0);
+            for (x, y) in [(0, 0), (2, 0), (1, 1), (3, 1), (0, 2), (2, 2)] {
+                let min = r.min + vec2(x as f32 * cell.x, y as f32 * cell.y);
+                painter.rect_filled(Rect::from_min_size(min, cell), CornerRadius::ZERO, color);
+            }
         }
     }
 }
@@ -595,7 +716,7 @@ fn source_properties(ui: &mut Ui, source: &mut Source) {
         }
         Source::Text { text, font, size, color, bold, align } => {
             ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY));
-            ui.weak("Placeholders: {time} {date} {fps} {frametime} {scene}");
+            ui.colored_label(SECONDARY, "Placeholders: {time} {date} {fps} {frametime} {scene}");
             ui.label("Font");
             text_field(ui, "font", font, "Segoe UI");
             ui.horizontal(|ui| {
@@ -610,7 +731,10 @@ fn source_properties(ui: &mut Ui, source: &mut Source) {
         Source::Redact { mode } => {
             choice(ui, "mode", mode, &EFFECTS);
             if *mode != Effect::Blackout {
-                ui.weak("Use Blackout for passwords and similar data: blurred text can sometimes be reconstructed.");
+                ui.colored_label(
+                    WARNING,
+                    "Use Blackout for passwords and similar data: blurred text can sometimes be reconstructed.",
+                );
             }
         }
     }

@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vscene for Windows</title>
+<meta name="claude:search" content="Landing page for vscene, a small scene compositor for Windows. The first screen holds a working miniature of its editor: drag layers, reorder them, cover a message with a blackout, pixelate or blur area, and pause the output. Deep blue and white with a yellow accent.">
+<meta name="description" content="Combine windows, monitors, images and text into one live picture, and share it from Windows.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17181d);--ink:light-dark(#14182b,#eef0f7);--soft:light-dark(#4b5168,#b4b9cb);--line:light-dark(#cfd4e4,#3a3d4a);--link:light-dark(#2a44b8,#9fb4ff);--blue:#2a44b8;--deep:#1c2f86;--yellow:#f0b450;--onyellow:#241800}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Instrument Sans","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.in{width:min(1240px,100% - 40px);margin-inline:auto}
+h1,h2{font-stretch:78%;font-weight:700;line-height:1.02;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,72px)}
+h2{font-size:clamp(32px,4vw,50px)}
+h3{font-size:20px;line-height:1.25;margin:0 0 6px}
+p{margin:0 0 14px;max-width:62ch}
+a{color:var(--link);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
+code,pre{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:15px}
+code{overflow-wrap:anywhere}
+
+.hero{background:var(--blue);color:#fff;padding-bottom:56px}
+.hero a{color:#fff}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 28px;padding-block:14px}
+nav a{padding:10px 0;text-decoration:none}
+nav a:hover{text-decoration:underline}
+nav .name{display:flex;align-items:center;gap:10px;margin-right:auto;font-weight:700;font-size:20px}
+.lead{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px 56px;align-items:end;padding-block:26px 34px}
+.lead p{font-size:18px}
+.hero .go{display:inline-block;background:var(--yellow);color:var(--onyellow);font-weight:700;text-decoration:none;padding:12px 20px;border-radius:4px}
+.go:hover{background:#ffc768}
+
+.demo{display:grid;grid-template-columns:minmax(0,1fr) 268px;background:#1b1b1b;color:#d7d7d7;border-radius:6px;overflow:hidden}
+.stage{padding:18px;display:grid;align-content:center}
+.stage canvas{display:block;width:100%;height:auto;aspect-ratio:16/9}
+.side{border-left:1px solid #3c3c3c;padding:16px;display:flex;flex-direction:column;gap:14px;font-size:15px}
+.side strong{font-size:17px;color:#fff}
+.side ul{list-style:none;margin:6px 0 0;padding:0}
+.side li{display:flex;align-items:center}
+.side input[type=checkbox]{width:18px;height:18px;margin:0 8px 0 2px;accent-color:#6e96ff}
+.side label.tick{display:grid;place-items:center;min-height:44px}
+.pick{flex:1;text-align:left;min-height:36px;padding:4px 10px;border:0;border-radius:3px;background:none;color:inherit;font:inherit;cursor:pointer}
+.pick:hover{background:#383838}
+.pick[aria-pressed=true]{background:#28429e;color:#fff}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.side .b,.side select{min-height:44px;width:100%;border:0;border-radius:3px;background:#3c3c3c;color:#eee;font:inherit;font-size:16px;padding:4px 10px;cursor:pointer}
+.side .b:hover:not(:disabled){background:#4a4a4a}
+.side .b:disabled{color:#8d8d8d;cursor:default}
+.side .pause{background:#28429e;color:#fff;font-weight:600}
+.side .pause:hover{background:#3551b8!important}
+.side .pause[aria-pressed=true]{background:var(--yellow)!important;color:var(--onyellow)}
+.hint{margin:14px 0 0;max-width:none}
+
+section{padding-block:84px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:36px 72px;align-items:center}
+.two h2{margin-bottom:18px}
+.win{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#101010}
+.win div{background:var(--bg);padding:8px 14px;font-size:15px;border-bottom:1px solid var(--line)}
+.win canvas{display:block;width:100%;height:auto;aspect-ratio:16/9}
+.ways{display:grid;gap:22px;margin-top:26px}
+.ways p{margin:0;color:var(--soft)}
+
+.private{background:var(--yellow);color:var(--onyellow)}
+.private .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 72px;align-items:end;margin-bottom:36px}
+.private p{margin:0}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.modes canvas{display:block;width:100%;height:auto;aspect-ratio:16/7;margin-bottom:14px}
+
+.facts{columns:2;column-gap:72px;margin:36px 0 0;padding:0}
+.facts div{break-inside:avoid;padding-bottom:26px}
+.facts dt{font-weight:700;font-size:20px}
+.facts dd{margin:4px 0 0;color:var(--soft);max-width:58ch}
+
+.cli{background:var(--deep);color:#fff}
+.cli p{color:#dbe2ff}
+.cli a{color:#fff}
+pre{margin:0;overflow-x:auto;line-height:1.9;padding:4px 0}
+
+ol{margin:26px 0;padding-left:1.3em;display:grid;gap:12px;max-width:68ch}
+ol::marker,li::marker{font-weight:700}
+.limits{border-top:1px solid var(--line);padding-top:30px;margin-top:52px}
+.limits ul{margin:14px 0 0;padding-left:1.1em;columns:2;column-gap:72px}
+.limits li{break-inside:avoid;margin-bottom:10px;max-width:58ch}
+footer{background:var(--deep);color:#fff;padding-block:28px}
+footer .in{display:flex;flex-wrap:wrap;gap:8px 28px}
+footer a{color:#fff;padding-block:10px}
+footer span{margin-right:auto;padding-block:10px}
+@media(max-width:900px){
+.lead,.demo,.two,.private .top,.modes{grid-template-columns:minmax(0,1fr)}
+.side{border-left:0;border-top:1px solid #3c3c3c}
+.stage{padding:10px}
+.facts,.limits ul{columns:1}
+section{padding-block:60px}
+.lead{padding-block:12px 26px}
+}
+@media(max-width:480px){nav{column-gap:14px;font-size:15px}nav .name{font-size:18px;gap:7px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="hero">
+<nav class="in" aria-label="Page">
+<a class="name" href="#top" id="top"><svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><path fill="#fff" d="M0 2h20v15H0z"/><path fill="#1c2f86" d="M2 4h16v11H2z"/><path fill="#fff" d="M10 10h20v15H10z"/><path fill="#f0b450" d="M12 12h16v11H12z"/></svg>vscene</a>
+<a href="#sharing">Sharing</a><a href="#privacy">Privacy</a><a href="#install">Install</a><a href="https://github.com/KidusTV/vscene">GitHub</a>
+</nav>
+<div class="in lead">
+<h1>Share the game and the chat. Keep the rest to yourself.</h1>
+<div>
+<p>vscene combines windows, monitors, images and text into one live picture. Share that picture in Discord, or in any program that captures windows or screens.</p>
+<a class="go" href="#install">Install on Windows</a>
+</div>
+</div>
+<div class="in">
+<div class="demo">
+<div class="stage"><canvas id="stage" width="1920" height="1080" tabindex="0" role="application" aria-label="Scene canvas. Drag layers to move them, or use the arrow keys to move the selected layer."></canvas></div>
+<div class="side">
+<div><strong id="ll">Layers</strong><ul id="layers" aria-labelledby="ll"></ul></div>
+<div class="row"><button class="b" id="up">Move up</button><button class="b" id="down">Move down</button></div>
+<label>Hide the address with
+<select id="mode"><option value="blackout">Blackout</option><option value="pixelate" selected>Pixelate</option><option value="blur">Blur</option></select></label>
+<button class="b pause" id="pause" aria-pressed="false">Pause output</button>
+</div>
+</div>
+<p class="hint">Try it: drag the chat, or move the pixelated area off the message. This is a small imitation of the editor with a sample scene.</p>
+</div>
+</header>
+
+<main>
+<section id="sharing"><div class="in two">
+<div>
+<h2>Everyone sees the finished picture</h2>
+<p>The selection frames stay with you. This window shows the scene from above the way your friends would get it, including any changes you just made.</p>
+<div class="ways">
+<div><h3>Share it as a window</h3><p>Set the output to Window and pick “vscene Output - vscene” under Applications in Discord.</p></div>
+<div><h3>Share it as a screen</h3><p>vscene brings a screen of its own that only exists while you use it. Share it in Discord with the sound of your computer.</p></div>
+</div>
+</div>
+<div class="win"><div>vscene Output - vscene</div><canvas id="mirror" width="1920" height="1080" role="img" aria-label="The scene as others see it"></canvas></div>
+</div></section>
+
+<section class="private" id="privacy"><div class="in">
+<div class="top"><h2>Cover it before anyone reads it</h2><p>Place an area over anything private and it hides whatever is underneath. If something unexpected comes up, <strong>Ctrl+Alt+P</strong> pauses all outputs from any program.</p></div>
+<div class="modes">
+<div><canvas data-mode="blackout" width="800" height="350" role="img" aria-label="A message fully covered in black"></canvas><h3>Blackout</h3><p>Nothing is left to read. Use it for passwords and other sensitive data.</p></div>
+<div><canvas data-mode="pixelate" width="800" height="350" role="img" aria-label="A pixelated message"></canvas><h3>Pixelate</h3><p>Good for names and faces. Pixelated text can sometimes be reconstructed.</p></div>
+<div><canvas data-mode="blur" width="800" height="350" role="img" aria-label="A blurred message"></canvas><h3>Blur</h3><p>The softest look, with the same limit as Pixelate.</p></div>
+</div>
+</div></section>
+
+<section><div class="in">
+<h2>Set it up once, then switch</h2>
+<dl class="facts">
+<div><dt>Several scenes per display</dt><dd>Keep one for the game and one for the break. Switch by click, global hotkey or command.</dd></div>
+<div><dt>Up to 8 displays</dt><dd>Each has its own size, frame rate and output.</dd></div>
+<div><dt>Layers that line up</dt><dd>Move, resize, rotate and crop. Layers snap to edges and centers.</dd></div>
+<div><dt>Text that updates itself</dt><dd>Show the time, date, frame rate or scene name with placeholders such as <code>{time}</code>.</dd></div>
+<div><dt>Profiles</dt><dd>Save a complete setup as a TOML file and load it again later.</dd></div>
+<div><dt>Light on your PC</dt><dd>Frames stay on the graphics card and are only drawn when something changes.</dd></div>
+<div><dt>Picks up where it left off</dt><dd>vscene reconnects to windows that were closed and reopened.</dd></div>
+<div><dt>Out of the way</dt><dd>Close the editor and vscene keeps running in the tray.</dd></div>
+</dl>
+</div></section>
+
+<section class="cli"><div class="in two">
+<div><h2>Or run it from the command line</h2><p>The <code>vscene</code> command controls the running app. Your own programs can use the same functions through the <a href="https://github.com/KidusTV/vscene/blob/main/docs/CONTROL_API.md">control API</a>.</p></div>
+<pre tabindex="0" aria-label="Example commands">vscene scene activate coop
+vscene display set main --output monitor:virtual
+vscene display snapshot main picture.png
+vscene profile save streaming
+vscene privacy on</pre>
+</div></section>
+
+<section id="install"><div class="in">
+<h2>Install vscene</h2>
+<ol>
+<li>Sign in to GitHub and open the latest successful run on the <a href="https://github.com/KidusTV/vscene/actions/workflows/build.yml">Actions page</a>. Download <code>vscene-windows-x64</code>.</li>
+<li>Unpack it into a folder of your choice.</li>
+<li>Start <code>vscene-app.exe</code>. There is no installer, and it needs no administrator rights.</li>
+</ol>
+<p>You need 64-bit Windows 11, or Windows 10 version 2004 or newer, and a graphics card that supports Direct3D 11. The programs are not code-signed yet, so Windows SmartScreen may show a warning on the first start.</p>
+<div class="limits"><h3>Good to know first</h3>
+<ul>
+<li>vscene has no sound of its own. Share its screen in Discord to include the sound of your computer.</li>
+<li>Setting up vscene’s screen needs administrator permission once.</li>
+<li>Output is 8-bit SDR, not HDR.</li>
+<li>Protected content, such as many streaming services, stays black. Windows enforces this.</li>
+</ul></div>
+</div></section>
+</main>
+<footer><div class="in"><span>vscene for Windows 10 and 11</span><a href="https://github.com/KidusTV/vscene">Source code</a><a href="https://github.com/KidusTV/vscene/blob/main/docs/CONFIGURATION.md">Configuration</a><a href="https://github.com/KidusTV/vscene/issues">Report a problem</a></div></footer>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const stage = $('stage'), mirror = $('mirror'), W = 1920, H = 1080;
+const FONT = '"Instrument Sans","Segoe UI",sans-serif';
+// Bottom to top, as in a vscene configuration.
+const start = () => [
+  {id:'game', x:0, y:0, w:1920, h:1080, on:true, locked:true},
+  {id:'logo', x:60, y:56, w:150, h:130, on:true},
+  {id:'clock', x:240, y:66, w:330, h:110, on:true},
+  {id:'chat', x:1210, y:110, w:630, h:860, on:true},
+  {id:'hide-address', x:1540, y:502, w:280, h:92, on:true},
+];
+let state = {layers:start(), sel:'hide-address', mode:'pixelate', paused:false};
+let drag = null;
+const find = id => state.layers.find(l => l.id === id);
+
+// A blocky evening landscape, painted once.
+const game = new OffscreenCanvas(W, H);
+{
+  const g = game.getContext('2d'), U = 30;
+  const box = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x*U, y*U, w*U, h*U); };
+  ['#3d4fa8','#5a5fb8','#8570bd','#b983b5','#e39a9f','#f5b98a','#fbd58c'].forEach((c, i) => box(c, 0, i*3.4, 64, 4));
+  box('#fff1b8', 29, 13, 6, 6); box('#fff1b8', 28, 14, 8, 4);
+  for (const [x, y, w] of [[5,9,7],[7,8,4],[42,5,9],[45,4,4],[20,6,5]]) box('#ffffff55', x, y, w, 1);
+  const ridge = (c, base, amp, f, step) => { for (let x = 0; x < 64; x += step) { const h = Math.round(amp*(Math.sin(x*f) + Math.sin(x*f*2.3 + 1))); box(c, x, base - h, step, 36); } };
+  ridge('#6b5a9c', 20, 2.6, .13, 2); ridge('#4a4680', 24, 1.8, .19, 2);
+  ridge('#2f6b57', 28, 1.1, .16, 1);
+  const tree = (x, y) => { box('#4b3326', x+2, y, 1, 5); box('#1f5145', x, y-3, 5, 3); box('#28665a', x+1, y-5, 3, 2); };
+  tree(3, 23); tree(12, 25); tree(34, 24); tree(55, 23);
+  box('#24503f', 0, 31, 64, 5); box('#3c8a63', 0, 31, 64, 1);
+  // house
+  box('#7b4a35', 19, 25, 9, 6); box('#5a3226', 18, 24, 11, 1); box('#5a3226', 20, 23, 7, 1); box('#ffd97a', 21, 27, 2, 2); box('#3a2219', 25, 28, 2, 3);
+  // two players
+  const man = (x, c) => { box('#e8b48c', x, 27, 1.4, 1.2); box(c, x-.2, 28.2, 1.8, 1.6); box('#26304f', x, 29.8, 1.4, 1.2); };
+  man(9, '#f0b450'); man(31, '#e8604c');
+}
+const small = new OffscreenCanvas(8, 8), sx = small.getContext('2d');
+const text = (c, s, x, y, size, color, weight = 500) => { c.font = `${weight} ${size}px ${FONT}`; c.fillStyle = color; c.textBaseline = 'middle'; c.fillText(s, x, y); };
+const round = (c, x, y, w, h, r, color) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = color; c.fill(); };
+
+function chat(c, w, h) {
+  round(c, 0, 0, w, h, 14, '#262a3d');
+  text(c, 'Friday co-op', 32, 44, 34, '#fff', 700);
+  c.fillStyle = '#3c425c'; c.fillRect(0, 86, w, 2);
+  const say = (y, bw, lines, mine) => {
+    const x = mine ? w - bw - 30 : 30, bh = 36 + lines.length*44;
+    round(c, x, y, bw, bh, 16, mine ? '#434a68' : '#4a68d8');
+    lines.forEach((s, i) => text(c, s, x + 24, y + 40 + i*44, 32, '#fff'));
+  };
+  say(120, 370, ['Ready for round two?']);
+  say(230, 440, ['One sec, sending you the', 'server address'], true);
+  say(398, 260, ['203.0.113.24'], true);
+  say(508, 290, ['Got it, joining!']);
+  say(618, 390, ['Meet you at the house'], true);
+  round(c, 30, h - 90, w - 60, 60, 12, '#343a54');
+  text(c, 'Message', 54, h - 60, 30, '#b9c0da');
+}
+function redact(c, mode, x, y, w, h) {
+  const cw = c.canvas.width, ch = c.canvas.height;
+  if (mode === 'blackout') { c.fillStyle = '#000'; c.fillRect(x, y, w, h); return; }
+  // Only the part inside the picture has something to sample.
+  const l = Math.max(0, x), t = Math.max(0, y), r = Math.min(cw, x + w), b = Math.min(ch, y + h);
+  if (r - l < 1 || b - t < 1) return;
+  const cell = mode === 'blur' ? 18 : 22;
+  small.width = Math.max(1, Math.round((r - l)/cell)); small.height = Math.max(1, Math.round((b - t)/cell));
+  sx.imageSmoothingQuality = 'high';
+  sx.drawImage(c.canvas, l, t, r - l, b - t, 0, 0, small.width, small.height);
+  c.save(); c.imageSmoothingEnabled = mode === 'blur'; c.imageSmoothingQuality = 'high';
+  c.drawImage(small, l, t, r - l, b - t); c.restore();
+}
+const paint = {
+  game: (c, l) => c.drawImage(game, l.x, l.y, l.w, l.h),
+  logo: (c, l) => { c.save(); c.translate(l.x, l.y); c.scale(l.w/30, l.h/26); for (const [f, ...r] of [['#fff',0,1,20,15],['#1c2f86',2,3,16,11],['#fff',10,10,20,15],['#f0b450',12,12,16,11]]) { c.fillStyle = f; c.fillRect(...r); } c.restore(); },
+  clock: (c, l) => text(c, new Date().toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'}), l.x + 14, l.y + l.h/2 + 4, 104, '#fff', 700),
+  chat: (c, l) => { c.save(); c.translate(l.x, l.y); chat(c, l.w, l.h); c.restore(); },
+  'hide-address': (c, l) => redact(c, state.mode, l.x, l.y, l.w, l.h),
+};
+function render(c) {
+  c.fillStyle = '#101010'; c.fillRect(0, 0, W, H);
+  if (state.paused) {
+    c.fillStyle = '#0f0f12'; c.fillRect(0, 0, W, H);
+    c.textAlign = 'center'; text(c, 'Paused', W/2, H/2, 68, '#8a8f98'); c.textAlign = 'left';
+    return;
+  }
+  for (const l of state.layers) if (l.on) paint[l.id](c, l);
+}
+const out = mirror.getContext('2d'), ctx = stage.getContext('2d');
+function draw() {
+  render(out);
+  ctx.drawImage(mirror, 0, 0);
+  const l = find(state.sel);
+  if (!l || state.paused) return;
+  const k = W/(stage.clientWidth || W), n = 10*k;
+  ctx.strokeStyle = l.locked ? '#aaa' : '#6e96ff'; ctx.lineWidth = 2*k;
+  ctx.strokeRect(l.x, l.y, l.w, l.h);
+  if (!l.locked) for (const [x, y] of [[l.x, l.y], [l.x + l.w, l.y], [l.x, l.y + l.h], [l.x + l.w, l.y + l.h]]) {
+    ctx.fillStyle = '#fff'; ctx.fillRect(x - n/2, y - n/2, n, n); ctx.strokeRect(x - n/2, y - n/2, n, n);
+  }
+}
+function list() {
+  const focused = document.activeElement?.id;
+  $('layers').replaceChildren(...[...state.layers].reverse().map(l => {
+    const li = document.createElement('li'), tick = document.createElement('label'), box = document.createElement('input'), pick = document.createElement('button');
+    tick.className = 'tick';
+    box.type = 'checkbox'; box.checked = l.on; box.id = 'show-' + l.id; box.ariaLabel = 'Show ' + l.id;
+    box.onchange = () => { l.on = box.checked; draw(); };
+    pick.className = 'pick'; pick.id = 'pick-' + l.id; pick.textContent = l.locked ? l.id + ' (locked)' : l.id;
+    pick.ariaPressed = String(l.id === state.sel);
+    pick.onclick = () => { state.sel = l.id; sync(); };
+    tick.append(box); li.append(tick, pick);
+    return li;
+  }));
+  if (/^(show|pick)-/.test(focused)) $(focused)?.focus();
+}
+function sync() {
+  const i = state.layers.findIndex(l => l.id === state.sel);
+  $('up').disabled = i < 0 || i === state.layers.length - 1; $('down').disabled = i < 1;
+  $('mode').value = state.mode;
+  $('pause').ariaPressed = String(state.paused);
+  $('pause').textContent = state.paused ? 'Resume output' : 'Pause output';
+  list(); draw();
+}
+function shift(d) {
+  const a = state.layers, i = a.findIndex(l => l.id === state.sel);
+  if (a[i + d]) { [a[i], a[i + d]] = [a[i + d], a[i]]; sync(); }
+}
+$('up').onclick = () => shift(1);
+$('down').onclick = () => shift(-1);
+$('mode').onchange = e => { state.mode = e.target.value; draw(); };
+$('pause').onclick = () => { state.paused = !state.paused; sync(); };
+
+const at = e => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left)*W/r.width, (e.clientY - r.top)*H/r.height]; };
+const hit = ([x, y]) => state.paused ? undefined : state.layers.findLast(l => l.on && !l.locked && x >= l.x && y >= l.y && x <= l.x + l.w && y <= l.y + l.h);
+const place = (l, x, y) => { l.x = Math.round(Math.min(W - 60, Math.max(60 - l.w, x))); l.y = Math.round(Math.min(H - 60, Math.max(60 - l.h, y))); };
+// Touching the background still scrolls the page; touching a layer drags it.
+stage.addEventListener('touchstart', e => { if (hit(at(e.touches[0]))) e.preventDefault(); }, {passive:false});
+stage.addEventListener('pointerdown', e => {
+  const p = at(e), l = hit(p);
+  state.sel = l?.id ?? null;
+  if (l) { drag = {l, dx:p[0] - l.x, dy:p[1] - l.y}; stage.setPointerCapture(e.pointerId); }
+  sync();
+});
+stage.addEventListener('pointermove', e => {
+  const p = at(e);
+  if (drag) { place(drag.l, p[0] - drag.dx, p[1] - drag.dy); draw(); }
+  else stage.style.cursor = hit(p) ? 'move' : 'default';
+});
+for (const t of ['pointerup', 'pointercancel']) stage.addEventListener(t, () => { drag = null; });
+stage.addEventListener('keydown', e => {
+  const d = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[e.key], l = find(state.sel);
+  if (!d || !l || l.locked) return;
+  e.preventDefault();
+  const n = e.shiftKey ? 50 : 10;
+  place(l, l.x + d[0]*n, l.y + d[1]*n); draw();
+});
+
+function samples() {
+  for (const el of document.querySelectorAll('canvas[data-mode]')) {
+    const c = el.getContext('2d');
+    c.fillStyle = '#262a3d'; c.fillRect(0, 0, 800, 350);
+    round(c, 50, 50, 420, 96, 18, '#4a68d8'); text(c, 'What was it again?', 80, 100, 40, '#fff');
+    round(c, 210, 190, 540, 110, 18, '#434a68'); text(c, 'correct horse battery', 250, 247, 44, '#fff', 600);
+    redact(c, el.dataset.mode, 232, 202, 496, 86);
+  }
+}
+const size = new ResizeObserver(draw); size.observe(stage);
+setInterval(() => { if (!document.hidden && !drag) draw(); }, 5000);
+const boot = d => { if (d?.layers) state = d; sync(); samples(); document.fonts?.ready.then(() => { draw(); samples(); }); };
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => state);
+hot?.ready ? hot.ready(boot) : boot(hot?.data);
+}
+</script>
+</body>
+</html>

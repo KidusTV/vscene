@@ -12,6 +12,8 @@ mod editor;
 mod painter;
 #[cfg(windows)]
 mod screen;
+#[cfg(windows)]
+mod theme;
 
 #[cfg(windows)]
 fn main() {

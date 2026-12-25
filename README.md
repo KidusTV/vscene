@@ -10,7 +10,7 @@ vscene is a small scene compositor for Windows 10 and 11, written in Rust. You a
 canvas, and vscene shows the result on a screen of its own, in a window or on a second monitor. From there
 you can share it with Discord or any other program that captures windows or screens.
 
-![The vscene editor with a game, a pixelated area and a chat](docs/editor.png)
+![The vscene editor with a game, a chat and a pixelated message](docs/editor.png)
 
 ## Contents
 
@@ -68,6 +68,7 @@ Without a running output, closing the editor quits vscene.
 | Drag with <kbd>Alt</kbd> | No snapping |
 | Drag a corner with <kbd>Shift</kbd> | Switch between free and fixed aspect ratio |
 | Arrow keys, with <kbd>Shift</kbd> | Move by 1 pixel, by 10 pixels |
+| Drag in the *Layers* list, or **Move up** and **Move down** | Change which layer covers which |
 | <kbd>Delete</kbd> | Remove the selected layer |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> | Pause or resume all outputs (works everywhere, can be changed) |
 
@@ -226,6 +227,8 @@ flowchart LR
 | [`vscene-win`](crates/vscene-win) | Capture, compositor, output windows, control pipe |
 | [`vscene-app`](crates/vscene-app) | Editor and tray icon, hosts the engine |
 | [`vscene-cli`](crates/vscene-cli) | The `vscene` command |
+
+[`site/index.html`](site/index.html) is the landing page: one file without a build step.
 
 The original, more extensive design is in [architecture_plan.md](architecture_plan.md) (German). The
 current code is a simplified version of it.

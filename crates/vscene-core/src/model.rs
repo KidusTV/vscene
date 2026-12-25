@@ -323,6 +323,15 @@ impl Scene {
         free_id(base, |id| self.layer_index(id).is_some())
     }
 
+    /// Moves a layer into the gap below the layer that is currently at `slot`; `slot == len` means
+    /// on top of everything.
+    pub fn move_layer(&mut self, from: usize, slot: usize) {
+        if from < self.layers.len() && slot <= self.layers.len() {
+            let layer = self.layers.remove(from);
+            self.layers.insert(if slot > from { slot - 1 } else { slot }, layer);
+        }
+    }
+
     /// Makes `z_index` match the vector order after layers were moved.
     pub fn renumber(&mut self) {
         for (i, layer) in self.layers.iter_mut().enumerate() {
@@ -499,6 +508,27 @@ mod tests {
         assert_eq!(free_id("  My Game! ", |_| false), "my-game");
         assert_eq!(free_id("!!!", |_| false), "item");
         assert_eq!(free_id("a", |s| s == "a" || s == "a-2"), "a-3");
+    }
+
+    #[test]
+    fn moves_layers() {
+        let order = |from, slot| {
+            let mut s = Scene::default();
+            for id in ["a", "b", "c"] {
+                let color = Source::Color { color: "#000000".into() };
+                s.layers.push(Layer::new(id.into(), color, 0.0, 0.0, 10.0, 10.0));
+            }
+            s.move_layer(from, slot);
+            s.layers.iter().map(|l| l.id.as_str()).collect::<String>()
+        };
+        assert_eq!(order(0, 3), "bca");
+        assert_eq!(order(0, 2), "bac");
+        assert_eq!(order(2, 0), "cab");
+        // The gaps next to a layer leave it where it is.
+        assert_eq!(order(1, 1), "abc");
+        assert_eq!(order(1, 2), "abc");
+        assert_eq!(order(3, 0), "abc");
+        assert_eq!(order(0, 4), "abc");
     }
 
     #[test]

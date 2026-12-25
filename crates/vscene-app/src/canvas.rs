@@ -5,8 +5,8 @@ use vscene_core::geometry::{corners, hit, resize, snap, snap_targets};
 use vscene_core::{Display, Layer, Scene, Source};
 
 use crate::app::PREVIEW;
+use crate::theme::{ACCENT, SECONDARY};
 
-const ACCENT: Color32 = Color32::from_rgb(110, 150, 255);
 const HANDLE: f32 = 9.0;
 const SNAP: f32 = 7.0;
 
@@ -132,7 +132,7 @@ impl Canvas {
                 egui::Align2::CENTER_CENTER,
                 "This scene is empty. Use \"+ Add\" to show a window, monitor, image or text.",
                 egui::FontId::proportional(16.0),
-                Color32::from_gray(170),
+                SECONDARY,
             );
         }
     }
