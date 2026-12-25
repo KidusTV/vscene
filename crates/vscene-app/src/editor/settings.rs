@@ -1,13 +1,14 @@
 //! Panels that open on top of the editor: settings, the display and the scene.
 
-use egui::{Align2, Button, Color32, Context, DragValue, Id, Modal, ScrollArea, Ui, Vec2};
+use egui::{Align2, Button, Color32, Context, DragValue, Id, Modal, Ui, Vec2};
 use vscene_core::{free_id, Config, Display, Scene};
 use vscene_win::desktop;
 use vscene_win::shared::UiEvent;
 
 use super::{shorten, Editor, Panel};
-use crate::fields::{combo, confirmed, edit, menu, row, setting, text_field, toggle};
+use crate::fields::{confirmed, dropdown, edit, number_menu, row, setting, text_field, text_input, toggle};
 use crate::icons::Icon;
+use crate::menu;
 use crate::theme::{self, SECONDARY};
 
 const SIZES: [(u32, u32); 5] = [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3840, 2160)];
@@ -40,11 +41,11 @@ impl Editor {
         let modal = Modal::new(id)
             .area(Modal::default_area(id).anchor(align, offset))
             .backdrop_color(Color32::from_black_alpha(70))
-            .frame(theme::dialog(ctx))
+            .frame(theme::sheet(ctx))
             .show(ctx, |ui| {
-                ui.set_width(width);
+                ui.set_width(width + 48.0);
                 ui.set_max_height(screen.height() - 160.0);
-                ScrollArea::vertical().max_height(screen.height() - 160.0).show(ui, |ui| match self.panel {
+                theme::scroll(ui, "panel", screen.height() - 160.0, 24, 18.0, |ui| match self.panel {
                     Panel::Settings => self.settings_panel(ui, config),
                     Panel::Display => self.display_panel(ui, config),
                     Panel::Scene(_) => self.scene_panel(ui, config),
@@ -74,7 +75,8 @@ impl Editor {
         ui.label("Profiles").on_hover_text("A profile holds all displays, scenes and settings");
         ui.horizontal(|ui| {
             let ok = !self.profile_name.trim().is_empty();
-            ui.add(edit(&mut self.profile_name, "Name, e.g. Game night").desired_width(ui.available_width() - 92.0));
+            let (id, width) = (ui.id().with("profile"), ui.available_width() - 92.0);
+            text_input(ui, id, &mut self.profile_name, |name| edit(name, "Name, e.g. Game night").desired_width(width));
             if ui.add_enabled(ok, Button::new("Save")).clicked() {
                 let r = self.shared.store.save_profile(&self.profile_name, config);
                 self.problem = r.err().map(|e| format!("{e:#}"));
@@ -115,28 +117,26 @@ impl Editor {
             row(ui, "Size", 96.0, |ui| {
                 // Changing the size recreates GPU resources, so wait until the edit is complete.
                 for v in [&mut d.width, &mut d.height] {
-                    ui.add_sized([64.0, 32.0], DragValue::new(v).range(64..=7680).update_while_editing(false));
+                    let input = DragValue::new(&mut *v).range(64..=7680).update_while_editing(false);
+                    let r = ui.add_sized([64.0, 32.0], input);
+                    number_menu(&r, v, None);
                 }
                 let more = theme::icon_button(ui, Icon::Down, "Common sizes", Vec2::splat(32.0), 20);
-                menu(ui, &more, egui::AboveOrBelow::Below, 230.0, |ui| {
+                menu::below(ui, &more, 260.0, |ui| {
                     for (w, h) in SIZES {
-                        if ui.selectable_label((d.width, d.height) == (w, h), format!("{w} x {h}")).clicked() {
+                        if menu::check(ui, (d.width, d.height) == (w, h), &format!("{w} x {h}")) {
                             (d.width, d.height) = (w, h);
                         }
                     }
-                    ui.separator();
+                    menu::group(ui);
                     for (h, w) in SIZES.into_iter().take(4) {
-                        if ui.selectable_label((d.width, d.height) == (w, h), format!("{w} x {h} (portrait)")).clicked()
-                        {
+                        if menu::check(ui, (d.width, d.height) == (w, h), &format!("{w} x {h} (portrait)")) {
                             (d.width, d.height) = (w, h);
                         }
                     }
-                    ui.separator();
+                    menu::group(ui);
                     for m in desktop::monitors().into_iter().filter(|m| !m.is_own()) {
-                        if ui
-                            .selectable_label(false, format!("Like {}: {} x {}", m.device, m.width, m.height))
-                            .clicked()
-                        {
+                        if menu::plain(ui, &format!("Like {}: {} x {}", m.device, m.width, m.height)) {
                             (d.width, d.height) = (m.width, m.height);
                         }
                     }
@@ -149,9 +149,9 @@ impl Editor {
             });
             row(ui, "Frame rate", 96.0, |ui| {
                 let current = format!("{:.4} fps", d.refresh_hz()).replace(".0000", "");
-                combo("rate").selected_text(current).show_ui(ui, |ui| {
+                dropdown(ui, &current, None, |ui| {
                     for r in RATES {
-                        if ui.selectable_label(d.refresh_num == r && d.refresh_den == 1, format!("{r} fps")).clicked() {
+                        if menu::check(ui, d.refresh_num == r && d.refresh_den == 1, &format!("{r} fps")) {
                             (d.refresh_num, d.refresh_den) = (r, 1);
                         }
                     }

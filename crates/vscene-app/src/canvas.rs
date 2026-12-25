@@ -1,7 +1,9 @@
 //! The live preview with selection, moving, resizing and snapping.
 
 use egui::epaint::{RectShape, Shadow};
-use egui::{pos2, vec2, Align2, Color32, CursorIcon, Key, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
+use egui::{
+    pos2, vec2, Align2, Color32, CursorIcon, Key, Painter, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+};
 use vscene_core::geometry::{corners, hit, resize, resize_side, snap, snap_targets};
 use vscene_core::{Display, Fit, Layer, Scene, Source};
 
@@ -38,6 +40,8 @@ pub struct Drag {
 #[derive(Default)]
 pub struct Canvas {
     drag: Option<Drag>,
+    /// The layer the menu was opened for, or nothing for the empty area.
+    pub menu: Option<String>,
 }
 
 /// White with a dark edge, so it can be seen on every picture.
@@ -47,8 +51,14 @@ fn mark(painter: &Painter, a: Pos2, b: Pos2, width: f32) {
 }
 
 impl Canvas {
-    /// Returns the place of the picture.
-    pub fn ui(&mut self, ui: &mut Ui, display: &Display, scene: &mut Scene, selected: &mut Option<String>) -> Rect {
+    /// Returns the place of the picture and the response for its menu.
+    pub fn ui(
+        &mut self,
+        ui: &mut Ui,
+        display: &Display,
+        scene: &mut Scene,
+        selected: &mut Option<String>,
+    ) -> (Rect, Response) {
         let (w, h) = (display.width as f32, display.height as f32);
         let area = ui.available_rect_before_wrap();
         // Handles at the edge of the picture stay easy to grab.
@@ -101,6 +111,12 @@ impl Canvas {
             }
         } else if response.clicked() {
             *selected = pointer.and_then(|p| layer_at(scene, p));
+        } else if response.secondary_clicked() {
+            // Also finds locked layers, or they could not be unlocked here.
+            let p = pointer.map(to_canvas);
+            let at = p.and_then(|p| scene.layers.iter().rev().find(|l| l.visible && hit(l, p.x, p.y)));
+            self.menu = at.map(|l| l.id.clone());
+            *selected = self.menu.clone();
         }
         if !response.dragged() && !response.drag_started() {
             self.drag = None;
@@ -141,7 +157,7 @@ impl Canvas {
                 if ui.input(|i| i.key_pressed(Key::Delete)) {
                     scene.layers.remove(i);
                     *selected = None;
-                    return view;
+                    return (view, response);
                 }
                 nudge(ui, &mut scene.layers[i]);
             }
@@ -160,7 +176,7 @@ impl Canvas {
             let name = if l.locked { format!("{} (locked)", l.id) } else { l.id.clone() };
             name_tag(ui, &painter, Rect::from_points(&c), area, &name);
         }
-        view
+        (view, response)
     }
 }
 

@@ -24,11 +24,13 @@ use winit::window::{Window, WindowId};
 
 use crate::close::{CloseDialog, Decision};
 use crate::editor::Editor;
+use crate::fields::pending_input;
 use crate::painter::{Live, Painter, TextureStore};
 use crate::theme;
 
 pub const PREVIEW: TextureId = TextureId::User(1);
 const PREVIEW_INTERVAL: Duration = Duration::from_millis(33);
+const ANIMATION_INTERVAL: Duration = Duration::from_millis(8);
 
 pub fn message_box(text: &str) {
     unsafe {
@@ -247,7 +249,8 @@ impl App {
             self.editor.problem = Some(format!("{e:#}"));
         }
         let preview = lock(&self.shared.preview).clone();
-        let input = w.input.take_egui_input(&w.window);
+        let mut input = w.input.take_egui_input(&w.window);
+        input.events.extend(pending_input(&self.egui, || w.input.clipboard_text()));
         let (editor, close) = (&mut self.editor, &mut self.close);
         let mut answer = None;
         let out = self.egui.run(input, |ctx| {
@@ -262,6 +265,9 @@ impl App {
                 self.shared.replace_from(revision, config)?;
             }
         }
+        // The picture needs no more, but a moving switch looks rough at that rate.
+        let wait = out.viewport_output.get(&egui::ViewportId::ROOT).map_or(PREVIEW_INTERVAL, |v| v.repaint_delay);
+        self.next_frame = Some(Instant::now() + wait.clamp(ANIMATION_INTERVAL, PREVIEW_INTERVAL));
         w.input.handle_platform_output(&w.window, out.platform_output);
         self.textures.update(&out.textures_delta.set);
 

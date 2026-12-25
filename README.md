@@ -75,6 +75,8 @@ Without a running output, closing the editor quits vscene.
 | Drag a corner with <kbd>Shift</kbd> | Switch between free and fixed aspect ratio |
 | Arrow keys, with <kbd>Shift</kbd> | Move by 1 pixel, by 10 pixels |
 | Drag in the *Layers* list, or the arrows below it | Change which layer covers which |
+| Eye and lock in the *Layers* list | Hide a layer, or protect it from changes with the mouse |
+| Right-click on almost anything | Everything you can do with it |
 | <kbd>Delete</kbd> | Remove the selected layer |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> | Pause or resume all outputs (works everywhere, can be changed) |
 

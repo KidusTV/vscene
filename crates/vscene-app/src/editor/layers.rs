@@ -1,8 +1,8 @@
 //! The layers of the scene, and the properties of the selected one.
 
 use egui::{
-    pos2, vec2, AboveOrBelow, Align as Side, Align2, Color32, DragValue, FontId, Layout, Rect, Response, RichText,
-    ScrollArea, Sense, Slider, Stroke, TextEdit, Ui, Vec2, WidgetInfo, WidgetType,
+    pos2, vec2, Align as Side, Align2, Color32, DragValue, FontId, Layout, Rect, Response, RichText, Sense, Slider,
+    Stroke, TextEdit, Ui, Vec2, WidgetInfo, WidgetType,
 };
 use vscene_core::geometry::fit_into;
 use vscene_core::{Align, Crop, Display, Effect, Fit, Layer, Scene, Source};
@@ -10,8 +10,9 @@ use vscene_win::desktop;
 use vscene_win::shared::Status;
 
 use super::{shorten, Editor};
-use crate::fields::{choice, color_field, combo, menu, row, text_field, toggle};
+use crate::fields::{choice, color_field, dropdown, number_menu, row, text_field, text_input, toggle};
 use crate::icons::{self, Icon};
+use crate::menu::{self, Pages};
 use crate::theme::{self, glass, DANGER, GROUND, SECONDARY, TEXT, WARNING};
 
 const EFFECTS: [(Effect, &str); 3] =
@@ -40,10 +41,12 @@ fn natural_size(source: &Source) -> Option<(f32, f32)> {
 
 impl Editor {
     pub(super) fn layer_panel(&mut self, ui: &mut Ui, scene: &mut Scene, scene_id: &str, d: &Display, status: &Status) {
-        let height = ui.available_height() - 32.0;
+        let room = ui.available_rect_before_wrap();
+        let ground = ui.interact(room, ui.id().with("ground"), Sense::click());
+        let pages = Pages::new(&ground);
+        menu::context(&ground, |ui| self.add_menu(ui, &pages, scene, d));
         theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ScrollArea::vertical().max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+            theme::scroll(ui, "layers", room.height() - 2.0, 16, 18.0, |ui| {
                 ui.label(RichText::new("Layers").font(theme::medium(15.0)));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 5.0;
@@ -57,7 +60,7 @@ impl Editor {
                         self.add_on_click(ui, &r, kind, scene, d);
                     }
                 });
-                self.layer_list(ui, scene, scene_id, status);
+                self.layer_list(ui, scene, scene_id, d, status);
                 let selected = self.layer.as_ref().and_then(|id| scene.layer_index(id));
                 if let Some(i) = selected {
                     ui.add_space(4.0);
@@ -95,43 +98,44 @@ impl Editor {
     }
 
     fn add_on_click(&mut self, ui: &Ui, button: &Response, kind: Icon, scene: &mut Scene, d: &Display) {
-        let (w, h) = (d.width as f32, d.height as f32);
-        // The first picture is as large as the canvas allows, later ones start smaller on top.
-        let picture = if scene.layers.is_empty() { (w, h) } else { (w / 2.0, h / 2.0) };
-        let mut add = |base: &str, source: Source, space: (f32, f32)| {
-            let (lw, lh) = natural_size(&source).map_or(space, |s| fit_into(s, space));
-            let id = scene.free_layer_id(base);
-            let (x, y) = ((w - lw) / 2.0, (h - lh) / 2.0);
-            scene.layers.push(Layer::new(id.clone(), source, x.round(), y.round(), lw, lh));
-            self.layer = Some(id);
-        };
         match kind {
-            Icon::Window => menu(ui, button, AboveOrBelow::Below, 320.0, |ui| {
-                let all = desktop::windows();
-                if all.is_empty() {
-                    ui.colored_label(SECONDARY, "No window is open");
-                }
-                for win in all {
-                    let label = format!("{}  ({})", shorten(&win.title, 40), win.process);
-                    if ui.selectable_label(false, label).clicked() {
-                        let base = win.process.trim_end_matches(".exe").to_string();
-                        let source = Source::Window { window_selector: win.title, process: win.process, cursor: false };
-                        add(&base, source, picture);
-                    }
-                }
-            }),
-            Icon::Monitor => menu(ui, button, AboveOrBelow::Below, 240.0, |ui| {
-                for m in desktop::monitors() {
-                    if ui.selectable_label(false, m.label()).clicked() {
-                        add(&m.device, Source::Monitor { monitor_selector: m.id, cursor: true }, picture);
-                    }
-                }
-            }),
-            _ if !button.clicked() => {}
+            Icon::Window => menu::below(ui, button, 320.0, |ui| self.window_list(ui, scene, d)),
+            Icon::Monitor => menu::below(ui, button, 250.0, |ui| self.monitor_list(ui, scene, d)),
+            _ if button.clicked() => self.add_kind(kind, scene, d),
+            _ => {}
+        }
+    }
+
+    fn window_list(&mut self, ui: &mut Ui, scene: &mut Scene, d: &Display) {
+        let all = desktop::windows();
+        if all.is_empty() {
+            ui.add_enabled_ui(false, |ui| menu::plain(ui, "No window is open"));
+        }
+        for win in all {
+            if menu::plain(ui, &format!("{}  ({})", shorten(&win.title, 40), win.process)) {
+                let base = win.process.trim_end_matches(".exe").to_string();
+                let source = Source::Window { window_selector: win.title, process: win.process, cursor: false };
+                self.add(&base, source, None, scene, d);
+            }
+        }
+    }
+
+    fn monitor_list(&mut self, ui: &mut Ui, scene: &mut Scene, d: &Display) {
+        for m in desktop::monitors() {
+            if menu::plain(ui, &m.label()) {
+                let source = Source::Monitor { monitor_selector: m.id, cursor: true };
+                self.add(&m.device, source, None, scene, d);
+            }
+        }
+    }
+
+    /// Adds a layer that needs no choice from a list.
+    fn add_kind(&mut self, kind: Icon, scene: &mut Scene, d: &Display) {
+        match kind {
             Icon::Image => {
                 let types = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
                 if let Some(path) = rfd::FileDialog::new().add_filter("Images", &types).pick_file() {
-                    add("image", Source::Image { path: path.display().to_string() }, picture);
+                    self.add("image", Source::Image { path: path.display().to_string() }, None, scene, d);
                 }
             }
             Icon::Text => {
@@ -143,21 +147,121 @@ impl Editor {
                     bold: false,
                     align: Align::Center,
                 };
-                add("text", source, (640.0, 120.0));
+                self.add("text", source, Some((640.0, 120.0)), scene, d);
             }
-            Icon::Color => add("color", Source::Color { color: "#5E81F4".into() }, (400.0, 200.0)),
-            _ => add("redact", Source::Redact { mode: Effect::Pixelate }, (400.0, 200.0)),
+            Icon::Color => {
+                self.add("color", Source::Color { color: "#5E81F4".into() }, Some((400.0, 200.0)), scene, d);
+            }
+            _ => self.add("redact", Source::Redact { mode: Effect::Pixelate }, Some((400.0, 200.0)), scene, d),
         }
     }
 
-    fn layer_list(&mut self, ui: &mut Ui, scene: &mut Scene, scene_id: &str, status: &Status) {
+    fn add(&mut self, base: &str, source: Source, size: Option<(f32, f32)>, scene: &mut Scene, d: &Display) {
+        let (w, h) = (d.width as f32, d.height as f32);
+        // The first picture is as large as the canvas allows, later ones start smaller on top.
+        let picture = if scene.layers.is_empty() { (w, h) } else { (w / 2.0, h / 2.0) };
+        let space = size.unwrap_or(picture);
+        let (lw, lh) = natural_size(&source).map_or(space, |s| fit_into(s, space));
+        let id = scene.free_layer_id(base);
+        let (x, y) = ((w - lw) / 2.0, (h - lh) / 2.0);
+        scene.layers.push(Layer::new(id.clone(), source, x.round(), y.round(), lw, lh));
+        self.layer = Some(id);
+    }
+
+    /// For places without a layer.
+    pub(super) fn add_menu(&mut self, ui: &mut Ui, pages: &Pages, scene: &mut Scene, d: &Display) {
+        match pages.current(ui) {
+            Some(Icon::Window) => {
+                pages.back(ui, "Add window");
+                self.window_list(ui, scene, d);
+            }
+            Some(_) => {
+                pages.back(ui, "Add monitor");
+                self.monitor_list(ui, scene, d);
+            }
+            None => {
+                for kind in KINDS {
+                    let text = format!("Add {}", kind_name(kind).to_lowercase());
+                    if matches!(kind, Icon::Window | Icon::Monitor) {
+                        pages.open(ui, kind, &text);
+                    } else if menu::item(ui, kind, &text, "") {
+                        self.add_kind(kind, scene, d);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The same menu for a layer in the list and on the canvas.
+    pub(super) fn layer_menu(&mut self, ui: &mut Ui, scene: &mut Scene, id: &str, d: &Display) {
+        let Some(i) = scene.layer_index(id) else {
+            ui.close_menu();
+            return;
+        };
+        let last = scene.layers.len() - 1;
+        let l = &mut scene.layers[i];
+        let (icon, text) = if l.visible { (Icon::Hidden, "Hide") } else { (Icon::Visible, "Show") };
+        if menu::item(ui, icon, text, "") {
+            l.visible = !l.visible;
+        }
+        let (icon, text) = if l.locked { (Icon::Unlock, "Unlock") } else { (Icon::Lock, "Lock") };
+        if menu::item(ui, icon, text, "") {
+            l.locked = !l.locked;
+        }
+        menu::group(ui);
+        let (w, h) = (d.width as f32, d.height as f32);
+        if menu::item(ui, Icon::Fill, "Fill the canvas", "") {
+            (l.x, l.y, l.width, l.height) = (0.0, 0.0, w, h);
+        }
+        if menu::item(ui, Icon::Center, "Center on the canvas", "") {
+            (l.x, l.y) = (((w - l.width) / 2.0).round(), ((h - l.height) / 2.0).round());
+        }
+        if is_picture(&l.source) && menu::item(ui, Icon::Shape, "Use the shape of the source", "") {
+            use_shape(l);
+        }
+        let mut slot = None;
+        if last > 0 {
+            menu::group(ui);
+            for (enabled, icon, text, to) in [
+                (i < last, Icon::ToFront, "Bring to front", last + 1),
+                (i < last, Icon::MoveUp, "Move up", i + 2),
+                (i > 0, Icon::MoveDown, "Move down", i.saturating_sub(1)),
+                (i > 0, Icon::ToBack, "Send to back", 0),
+            ] {
+                if menu::item_if(ui, enabled, icon, text, "") {
+                    slot = Some(to);
+                }
+            }
+        }
+        menu::group(ui);
+        if menu::item(ui, Icon::Copy, "Duplicate", "") {
+            self.duplicate(scene, i);
+        } else if menu::delete(ui, "Delete", "Del") {
+            scene.layers.remove(i);
+            self.layer = None;
+        } else if let Some(slot) = slot {
+            scene.move_layer(i, slot);
+        }
+    }
+
+    fn duplicate(&mut self, scene: &mut Scene, i: usize) {
+        let mut copy = scene.layers[i].clone();
+        copy.id = scene.free_layer_id(&copy.id);
+        copy.x += 20.0;
+        copy.y += 20.0;
+        self.layer = Some(copy.id.clone());
+        scene.layers.insert(i + 1, copy);
+    }
+
+    fn layer_list(&mut self, ui: &mut Ui, scene: &mut Scene, scene_id: &str, d: &Display, status: &Status) {
         let mut moved = None;
+        let mut menus = Vec::new();
         ui.spacing_mut().item_spacing.y = 2.0;
         for i in (0..scene.layers.len()).rev() {
             let l = &mut scene.layers[i];
             let error = status.layers.get(&format!("{scene_id}/{}", l.id));
             let r = layer_row(ui, l, self.layer.as_ref() == Some(&l.id), error);
-            if r.clicked() {
+            if r.clicked() || r.secondary_clicked() {
                 self.layer = Some(l.id.clone());
             }
             r.dnd_set_drag_payload(DraggedLayer(l.id.clone()));
@@ -170,6 +274,10 @@ impl Editor {
                     moved = Some((dragged.0.clone(), if above { i + 1 } else { i }));
                 }
             }
+            menus.push((r, l.id.clone()));
+        }
+        for (r, id) in menus {
+            menu::context(&r, |ui| self.layer_menu(ui, scene, &id, d));
         }
         ui.spacing_mut().item_spacing.y = 7.0;
         if let Some((id, slot)) = moved {
@@ -221,25 +329,13 @@ impl Editor {
             if theme::text_button(ui, "Fill", TEXT).on_hover_text("Make it as large as the canvas").clicked() {
                 (l.x, l.y, l.width, l.height) = (0.0, 0.0, canvas.0, canvas.1);
             }
-            let (lock, hint) = match l.locked {
-                true => ("Unlock", "Allow changes on the canvas"),
-                false => ("Lock", "Protect it from changes on the canvas"),
-            };
-            if theme::text_button(ui, lock, TEXT).on_hover_text(hint).clicked() {
-                l.locked = !l.locked;
-            }
             copy = theme::text_button(ui, "Duplicate", TEXT).clicked();
             ui.with_layout(Layout::right_to_left(Side::Center), |ui| {
                 delete = theme::text_button(ui, "Delete", DANGER).clicked();
             });
         });
         if copy {
-            let mut copy = scene.layers[i].clone();
-            copy.id = scene.free_layer_id(&copy.id);
-            copy.x += 20.0;
-            copy.y += 20.0;
-            self.layer = Some(copy.id.clone());
-            scene.layers.insert(i + 1, copy);
+            self.duplicate(scene, i);
         } else if delete {
             scene.layers.remove(i);
             self.layer = None;
@@ -268,37 +364,57 @@ fn layer_row(ui: &mut Ui, l: &mut Layer, selected: bool, error: Option<&String>)
     let middle = |x: f32| Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(16.0));
     icons::paint(ui.painter(), middle(rect.left() + 18.0), (&l.source).into(), color);
     // The color alone would not tell everyone that something is wrong.
-    let room = rect.width() - 36.0 - 38.0 - if error.is_some() { 20.0 } else { 0.0 };
+    let room = rect.width() - 36.0 - 66.0 - if error.is_some() { 20.0 } else { 0.0 };
     let name = theme::line(ui, &l.id, FontId::proportional(14.0), room);
     theme::place(ui, pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, name, color);
     if error.is_some() {
-        let at = middle(rect.right() - 46.0);
+        let at = middle(rect.right() - 74.0);
         ui.painter().circle_filled(at.center(), 7.5, WARNING);
         super::centered(ui, at, "!", theme::semibold(12.0), Color32::BLACK);
     }
 
-    let button = Rect::from_min_max(pos2(rect.right() - 36.0, rect.top()), rect.max);
-    let eye = ui.interact(button, r.id.with("eye"), Sense::click());
-    eye.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, ui.is_enabled(), l.visible, "Visible"));
-    if eye.clicked() {
+    let lock = Rect::from_min_max(pos2(rect.right() - 32.0, rect.top()), rect.max);
+    let (icon, hint) = match l.locked {
+        true => (Icon::Lock, "Unlock this layer"),
+        false => (Icon::Unlock, "Lock this layer, so the mouse cannot change it on the canvas"),
+    };
+    if row_switch(ui, &r, lock, icon, l.locked, "Locked", hint) {
+        l.locked = !l.locked;
+    }
+    let eye = lock.translate(vec2(-28.0, 0.0));
+    let (icon, hint) = match l.visible {
+        true => (Icon::Visible, "Hide this layer"),
+        false => (Icon::Hidden, "Show this layer"),
+    };
+    if row_switch(ui, &r, eye, icon, !l.visible, "Hidden", hint) {
         l.visible = !l.visible;
     }
-    let icon = if l.visible { Icon::Visible } else { Icon::Hidden };
-    let color = if eye.hovered() || selected { TEXT } else { SECONDARY };
-    icons::paint(ui.painter(), middle(button.center().x), icon, color);
-    theme::focus_ring(ui, &eye, 9.0);
-    eye.on_hover_text(if l.visible { "Hide this layer" } else { "Show this layer" });
     match error {
         Some(e) => r.on_hover_text(e),
         None => r,
     }
 }
 
+/// A small symbol in a row. It stays quiet until its state differs from the usual one.
+fn row_switch(ui: &Ui, row: &Response, area: Rect, icon: Icon, on: bool, name: &str, hint: &str) -> bool {
+    let r = ui.interact(area, row.id.with(name), Sense::click());
+    r.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, ui.is_enabled(), on, name));
+    let hot = ui.ctx().animate_bool(r.id.with("hot"), r.hovered());
+    let place = Rect::from_center_size(area.center(), Vec2::splat(27.0));
+    ui.painter().rect_filled(place, 8.0, glass((hot * 26.0) as u8));
+    let quiet = if row.contains_pointer() { SECONDARY } else { SECONDARY.gamma_multiply(0.62) };
+    let color = theme::mix(if on { TEXT } else { quiet }, TEXT, hot);
+    icons::paint(ui.painter(), Rect::from_center_size(area.center(), Vec2::splat(16.0)), icon, color);
+    theme::focus_ring(ui, &r, 8.0);
+    r.on_hover_text(hint).clicked()
+}
+
 fn number(ui: &mut Ui, prefix: &str, value: &mut f32, min: f32, width: f32) {
     // Four digits must fit, or the panel would grow.
     ui.spacing_mut().button_padding.x = 4.0;
     let input = DragValue::new(value).range(min..=20_000.0).max_decimals(1).prefix(prefix);
-    ui.add_sized([width, 32.0], input);
+    let r = ui.add_sized([width, 32.0], input);
+    number_menu(&r, value, None);
 }
 
 fn pair(ui: &mut Ui, label: &str, (a, x): (&str, &mut f32), (b, y): (&str, &mut f32), min: f32) {
@@ -314,7 +430,9 @@ fn placement(ui: &mut Ui, l: &mut Layer) {
     pair(ui, "Size", ("W  ", &mut l.width), ("H  ", &mut l.height), 1.0);
     row(ui, "Rotation", LABEL, |ui| {
         let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-        ui.add_sized([width, 32.0], DragValue::new(&mut l.rotation_deg).range(-360.0..=360.0).suffix("°"));
+        let input = DragValue::new(&mut l.rotation_deg).range(-360.0..=360.0).suffix("°");
+        let r = ui.add_sized([width, 32.0], input);
+        number_menu(&r, &mut l.rotation_deg, Some(0.0));
     });
 }
 
@@ -335,12 +453,12 @@ fn appearance(ui: &mut Ui, l: &mut Layer, canvas: (f32, f32)) {
     }
     row(ui, "Fit", LABEL, |ui| {
         let fits = [(Fit::Contain, "Show all"), (Fit::Cover, "Fill, cut off rest"), (Fit::Stretch, "Stretch")];
-        choice(ui, "fit", &mut l.fit, &fits);
+        choice(ui, &mut l.fit, &fits);
     });
     row(ui, "Effect", LABEL, |ui| {
         let mut effects = vec![(None, "None")];
         effects.extend(EFFECTS.map(|(e, n)| (Some(e), n)));
-        choice(ui, "effect", &mut l.effect, &effects);
+        choice(ui, &mut l.effect, &effects);
     });
     let mut part = l.crop.is_some();
     toggle(ui, "Show only a part", &mut part);
@@ -351,15 +469,25 @@ fn appearance(ui: &mut Ui, l: &mut Layer, canvas: (f32, f32)) {
         pair(ui, "From", ("X  ", &mut c.x), ("Y  ", &mut c.y), 0.0);
         pair(ui, "Part", ("W  ", &mut c.width), ("H  ", &mut c.height), 1.0);
     }
-    let picture = matches!(l.source, Source::Window { .. } | Source::Monitor { .. } | Source::Image { .. });
-    if picture && ui.button("Use the shape of the source").on_hover_text("Shows all of it without borders").clicked() {
-        if let Some((sw, sh)) = natural_size(&l.source) {
-            let size = l.crop.map_or((sw, sh), |c| (c.width.min(sw - c.x), c.height.min(sh - c.y)));
-            let size = if size.0 > 0.0 && size.1 > 0.0 { size } else { (sw, sh) };
-            let (w, h) = fit_into(size, (l.width, l.height));
-            (l.x, l.y) = ((l.x + (l.width - w) / 2.0).round(), (l.y + (l.height - h) / 2.0).round());
-            (l.width, l.height, l.fit) = (w, h, Fit::Contain);
-        }
+    if is_picture(&l.source)
+        && ui.button("Use the shape of the source").on_hover_text("Shows all of it without borders").clicked()
+    {
+        use_shape(l);
+    }
+}
+
+fn is_picture(source: &Source) -> bool {
+    matches!(source, Source::Window { .. } | Source::Monitor { .. } | Source::Image { .. })
+}
+
+/// Makes the layer show all of its source without borders.
+fn use_shape(l: &mut Layer) {
+    if let Some((sw, sh)) = natural_size(&l.source) {
+        let size = l.crop.map_or((sw, sh), |c| (c.width.min(sw - c.x), c.height.min(sh - c.y)));
+        let size = if size.0 > 0.0 && size.1 > 0.0 { size } else { (sw, sh) };
+        let (w, h) = fit_into(size, (l.width, l.height));
+        (l.x, l.y) = ((l.x + (l.width - w) / 2.0).round(), (l.y + (l.height - h) / 2.0).round());
+        (l.width, l.height, l.fit) = (w, h, Fit::Contain);
     }
 }
 
@@ -375,23 +503,28 @@ fn source_properties(ui: &mut Ui, source: &mut Source) {
             let current =
                 desktop::find_monitor(&all, monitor_selector).map_or_else(|| "not connected".into(), |m| m.label());
             let width = ui.available_width();
-            combo("monitor").selected_text(current).width(width).truncate().show_ui(ui, |ui| {
+            dropdown(ui, &current, Some(width), |ui| {
                 for m in &all {
-                    ui.selectable_value(monitor_selector, m.id.clone(), m.label());
+                    if menu::check(ui, *monitor_selector == m.id, &m.label()) {
+                        *monitor_selector = m.id.clone();
+                    }
                 }
             });
             toggle(ui, "Show mouse pointer", cursor);
         }
         Source::Image { path } => row(ui, "File", LABEL, |ui| text_field(ui, "path", path, "path")),
         Source::Text { text, font, size, color, bold, align } => {
-            let input = TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY);
-            ui.add(input.margin(vec2(10.0, 7.0)))
-                .on_hover_text("Filled in for you: {time} {date} {fps} {frametime} {scene}");
+            let id = ui.id().with("text");
+            text_input(ui, id, text, |text| {
+                TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY).margin(vec2(10.0, 7.0))
+            })
+            .on_hover_text("Filled in for you: {time} {date} {fps} {frametime} {scene}");
             row(ui, "Font", LABEL, |ui| text_field(ui, "font", font, "Segoe UI"));
             row(ui, "Style", LABEL, |ui| {
                 let width = (ui.available_width() - 92.0).min(80.0);
                 ui.spacing_mut().button_padding.x = 6.0;
-                ui.add_sized([width, 32.0], DragValue::new(size).range(4.0..=1000.0).suffix(" px"));
+                let r = ui.add_sized([width, 32.0], DragValue::new(size).range(4.0..=1000.0).suffix(" px"));
+                number_menu(&r, size, Some(64.0));
                 color_field(ui, color);
                 let style = if *bold { theme::semibold(15.0) } else { FontId::proportional(15.0) };
                 if ui.selectable_label(*bold, RichText::new("B").font(style)).on_hover_text("Bold").clicked() {

@@ -11,6 +11,7 @@ use vscene_win::shared::Status;
 use super::{shorten, Editor, Panel};
 use crate::fields::{color_field, confirmed, row, text_field};
 use crate::icons::{self, Icon};
+use crate::menu;
 use crate::theme::{self, glass, GROUND, SECONDARY, TEXT};
 
 const FULL: Rect = Rect { min: pos2(0.0, 0.0), max: pos2(1.0, 1.0) };
@@ -33,6 +34,12 @@ impl Editor {
 
     pub(super) fn strip(&mut self, ui: &mut Ui, config: &mut Config, status: &Status, height: f32, side: f32) {
         let area = ui.max_rect();
+        let ground = ui.interact(area, ui.id().with("ground"), Sense::click());
+        menu::context(&ground, |ui| {
+            if menu::item(ui, Icon::Plus, "New scene", "") {
+                self.new_scene(config);
+            }
+        });
         let Some(d) = config.displays.get(&self.display).cloned() else { return };
         let corner = Rect::from_min_max(pos2(area.right() - side, area.top()), pos2(area.right(), area.top() + height));
         super::region(ui, "display", corner, Layout::right_to_left(Align::Max), |ui| {
@@ -43,9 +50,11 @@ impl Editor {
                 // Frames are only drawn when something changes, so this is often less.
                 hint += &format!("\nNow drawing {:.0} fps, {:.1} ms per frame\n{}", s.fps, s.frame_ms, status.gpu);
             }
-            if theme::text_button(ui, &text, SECONDARY).on_hover_text(hint).clicked() {
+            let r = theme::text_button(ui, &text, SECONDARY).on_hover_text(hint);
+            if r.clicked() {
                 self.panel = Panel::Display;
             }
+            menu::context(&r, |ui| self.display_menu(ui, config));
         });
 
         let list = Rect::from_min_max(area.min, pos2(corner.left() - 16.0, area.bottom()));
@@ -63,6 +72,7 @@ impl Editor {
         let aspect = d.width as f32 / d.height as f32;
         let picture = vec2(height * aspect.clamp(0.4, 2.4), height);
         let mut picked = None;
+        let mut menus = Vec::new();
         for (id, s) in config.scenes.iter().filter(|(_, s)| s.target_display == self.display) {
             let active = d.active_scene.as_ref() == Some(id);
             let (tile, view) = scene_tile(ui, picture, s, active);
@@ -89,11 +99,15 @@ impl Editor {
                 let icon = Rect::from_center_size(at.center(), Vec2::splat(13.0));
                 icons::paint(ui.painter(), icon, Icon::More, TEXT);
                 theme::focus_ring(ui, &r, 7.0);
-                if r.on_hover_text("Name, background, hotkey, duplicate, delete").clicked() || tile.secondary_clicked()
-                {
+                let r = r.on_hover_text("Name, background, hotkey, duplicate, delete");
+                if r.clicked() {
+                    self.edited = Some(id.clone());
                     self.panel = Panel::Scene(tile.rect.left() as i32);
                 }
+                // Its menu is that of the tile.
+                menus.push((r, id.clone()));
             }
+            menus.push((tile, id.clone()));
         }
         if let (Some(id), Some(d)) = (picked, config.displays.get_mut(&self.display)) {
             if d.active_scene.as_ref() != Some(&id) {
@@ -101,17 +115,45 @@ impl Editor {
                 self.layer = None;
             }
         }
-        ui.allocate_ui(vec2(52.0, height), |ui| {
-            ui.add_space(3.0);
-            if theme::icon_button(ui, Icon::Plus, "New scene", vec2(52.0, height), 16).clicked() {
-                self.new_scene(config);
+        for (r, id) in menus {
+            menu::context(&r, |ui| self.scene_menu(ui, config, &id, r.rect.left()));
+        }
+        if new_tile(ui, height).clicked() {
+            self.new_scene(config);
+        }
+    }
+
+    fn scene_menu(&mut self, ui: &mut Ui, config: &mut Config, id: &str, left: f32) {
+        let Some(scene) = config.scenes.get(id).cloned() else {
+            ui.close_menu();
+            return;
+        };
+        let alone = config.scenes.values().filter(|s| s.target_display == self.display).count() < 2;
+        if let Some(d) = config.displays.get_mut(&self.display) {
+            let active = d.active_scene.as_deref() == Some(id);
+            if menu::item_if(ui, !active, Icon::Play, "Show this scene", scene.hotkey.trim()) {
+                d.active_scene = Some(id.into());
+                self.layer = None;
             }
-        });
+        }
+        if menu::item(ui, Icon::Edit, "Name, hotkey, background…", "") {
+            self.edited = Some(id.into());
+            self.panel = Panel::Scene(left as i32);
+        }
+        if menu::item(ui, Icon::Copy, "Duplicate", "") {
+            let name = format!("{} copy", scene.name);
+            self.add_scene(config, Scene { name, hotkey: String::new(), ..scene.clone() });
+        }
+        if !alone {
+            menu::group(ui);
+            if menu::confirmed_delete(ui, "Delete", "Click again to delete") {
+                config.scenes.remove(id);
+            }
+        }
     }
 
     pub(super) fn scene_panel(&mut self, ui: &mut Ui, config: &mut Config) {
-        let id = config.displays.get(&self.display).and_then(|d| d.active_scene.clone());
-        let Some((id, scene)) = id.and_then(|id| config.scenes.get_mut(&id).map(|s| (id, s))) else {
+        let Some((id, scene)) = self.edited.clone().and_then(|id| config.scenes.get_mut(&id).map(|s| (id, s))) else {
             self.panel = Panel::None;
             return;
         };
@@ -137,6 +179,24 @@ impl Editor {
             }
         });
     }
+}
+
+/// A square as high as the pictures, with its label on the line of the names.
+fn new_tile(ui: &mut Ui, height: f32) -> Response {
+    let (rect, r) = ui.allocate_exact_size(vec2(height + 6.0, height + 38.0), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "New scene"));
+    let view = Rect::from_min_size(rect.min + vec2(3.0, 3.0), Vec2::splat(height));
+    let hot = ui.ctx().animate_bool(r.id.with("hot"), r.hovered());
+    ui.painter().rect_filled(view, 9.0, glass(14 + (hot * 22.0) as u8));
+    let border = Stroke::new(1.0_f32, glass(30 + (hot * 50.0) as u8));
+    ui.painter().rect_stroke(view, 9.0, border, StrokeKind::Outside);
+    let color = theme::mix(SECONDARY, TEXT, hot);
+    icons::paint(ui.painter(), Rect::from_center_size(view.center(), Vec2::splat(20.0)), Icon::Plus, color);
+    let text = if height < 72.0 { "New" } else { "New scene" };
+    let label = theme::line(ui, text, FontId::proportional(14.0), height + 6.0);
+    theme::place(ui, pos2(view.center().x, view.bottom() + 17.0), Align2::CENTER_CENTER, label, color);
+    theme::focus_ring(ui, &r, 12.0);
+    r.on_hover_text("New scene")
 }
 
 /// Name and hotkey below the place for the picture, which is returned as well.

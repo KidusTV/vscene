@@ -18,7 +18,7 @@ Probleme, Rot für Löschen.
 
 ```
 +--------------------------------------------------------------------+
-| Display v       ( o Live  Own screen v  [ Pause Ctrl+Alt+P ] )   Settings |
+| Display v     ( [ o Live | Paused ]  Ctrl+Alt+P | Own screen v )  Settings |
 +-----------------------------------------------------+--------------+
 |                                                     | Ebenen       |
 |                                                     |  Hinzufügen  |
@@ -35,6 +35,8 @@ Probleme, Rot für Löschen.
 | Datei | Inhalt |
 | --- | --- |
 | `theme.rs`, `icons.rs`, `fields.rs` | Farben, Schrift (Geist), Symbole, Eingabefelder |
+| `toggle.rs` | Schalter zwischen live und pausiert, bewegt durch eine Feder |
+| `menu.rs` | Alle Menüs, per Schaltfläche und per Rechtsklick |
 | `editor.rs` | Aufteilung des Fensters, Hintergrundlicht, Kopfleiste, Hinweiszeile |
 | `editor/layers.rs` | Ebenen und ihre Eigenschaften, Schaltflächen in leeren Szenen |
 | `editor/scenes.rs` | Szenen als Kacheln, Einstellungen der Szene |
@@ -48,3 +50,6 @@ Probleme, Rot für Löschen.
 - Muss bei der kleinsten Fenstergröße (800 x 500) passen.
 - Texte der App bleiben Englisch.
 - Pausiert und Problem nie nur über Farbe zeigen, immer auch mit Text.
+- Ein Schalter bleibt stehen, nur sein Griff bewegt sich. Nichts daneben verschiebt sich.
+- Jedes Element hat ein Rechtsklick-Menü aus `menu.rs`. Freie Flächen haben das Menü ihres Bereichs.
+- Bildläufe über `theme::scroll`: Der Griff liegt im Rand neben dem Inhalt.

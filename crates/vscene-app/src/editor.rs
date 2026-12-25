@@ -12,21 +12,22 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use egui::{
-    pos2, vec2, AboveOrBelow, Align, Align2, CentralPanel, Color32, Context, FontId, Frame, Layout, Margin, Mesh, Rect,
-    RichText, Shape, Stroke, TextureId, Ui, UiBuilder, Vec2,
+    pos2, vec2, Align, Align2, CentralPanel, Color32, Context, FontId, Frame, Galley, Layout, Mesh, Rect, RichText,
+    Sense, Shape, Stroke, StrokeKind, TextureId, Ui, UiBuilder,
 };
-use vscene_core::{Config, Display};
+use vscene_core::Config;
 use vscene_win::gpu::Texture;
-use vscene_win::shared::{lock, Preview, Status};
+use vscene_win::shared::{lock, Preview, Status, UiEvent};
 use vscene_win::Shared;
 use vscene_win::{desktop, own_screen};
 
 use crate::canvas::Canvas;
-use crate::fields::menu;
 use crate::icons::Icon;
+use crate::menu::{self, Pages};
 use crate::painter::GLOW;
 use crate::screen::ScreenSetup;
-use crate::theme::{self, glass, GROUND, LIVE, ON_PAUSED, PAUSED, SECONDARY, TEXT, WARNING};
+use crate::theme::{self, glass, mix, GROUND, PAUSED, SECONDARY, TEXT, WARNING};
+use crate::toggle::Toggle;
 
 /// The panel that is open on top of the editor.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -39,6 +40,9 @@ enum Panel {
     Scene(i32),
 }
 
+/// Toggle, divider and margins, without the texts for the hotkey and the output.
+const CAPSULE: f32 = 214.0 + 29.0 + 22.0 + 8.0 + 16.0;
+
 pub struct Editor {
     shared: Arc<Shared>,
     display: String,
@@ -47,6 +51,9 @@ pub struct Editor {
     profile_name: String,
     screen: ScreenSetup,
     panel: Panel,
+    /// The scene in the open panel, which need not be the active one.
+    edited: Option<String>,
+    toggle: Toggle,
     /// Where the painter keeps the last picture of each scene.
     thumbs: BTreeMap<String, TextureId>,
     next_thumb: u64,
@@ -80,6 +87,8 @@ impl Editor {
             profile_name: String::new(),
             screen: ScreenSetup::default(),
             panel: Panel::None,
+            edited: None,
+            toggle: Toggle::default(),
             thumbs: BTreeMap::new(),
             next_thumb: 16,
             remember: None,
@@ -147,6 +156,8 @@ impl Editor {
             Rect::from_min_max(pos2(area.left(), top.bottom() + gap), pos2(area.right(), bottom.top() - gap));
 
         let live = config.displays.get(&self.display).is_some_and(|d| d.enabled && d.output != "off");
+        let ground = ui.interact(screen, ui.id().with("ground"), Sense::click());
+        menu::context(&ground, |ui| self.window_menu(ui, config));
         self.backdrop(ui, screen, live);
         region(ui, "top", top, Layout::left_to_right(Align::Center), |ui| self.top_bar(ui, config, small));
         if let Some(line) = self.notice(ui, config, status, body) {
@@ -167,7 +178,12 @@ impl Editor {
         match (display, scene_id.as_ref(), scene) {
             (Some(d), Some(id), Some(scene)) => {
                 region(ui, "canvas", picture, Layout::top_down(Align::Center), |ui| {
-                    let view = self.canvas.ui(ui, &d, scene, &mut self.layer);
+                    let (view, r) = self.canvas.ui(ui, &d, scene, &mut self.layer);
+                    let pages = Pages::new(&r);
+                    menu::context(&r, |ui| match self.canvas.menu.clone() {
+                        Some(layer) => self.layer_menu(ui, scene, &layer, &d),
+                        None => self.add_menu(ui, &pages, scene, &d),
+                    });
                     if scene.layers.is_empty() {
                         self.empty_scene(ui, view, scene, &d);
                     }
@@ -203,7 +219,7 @@ impl Editor {
     /// The light of the picture, turning amber while the output is paused.
     fn backdrop(&self, ui: &Ui, screen: Rect, live: bool) {
         let ctx = ui.ctx();
-        let amber = ctx.animate_bool_with_time(ui.id().with("amber"), self.paused(), 0.35);
+        let amber = self.toggle.amount();
         let bright = 0.45 + 0.55 * ctx.animate_bool_with_time(ui.id().with("bright"), live, 0.35);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         let light = Color32::from_gray((bright * (1.0 - amber) * 255.0) as u8);
@@ -242,110 +258,165 @@ impl Editor {
 
     fn top_bar(&mut self, ui: &mut Ui, config: &mut Config, small: bool) {
         let bar = ui.max_rect();
-        let width_id = ui.id().with("capsule");
-        let width = ui.data(|d| d.get_temp::<f32>(width_id)).unwrap_or(380.0);
-        let capsule = Rect::from_center_size(bar.center(), vec2(width, bar.height()));
+        let hotkey = if small { "" } else { config.hotkeys.privacy.trim() };
+        let hotkey = theme::line(ui, hotkey, FontId::proportional(13.0), 130.0);
+        let current = match config.displays.get(&self.display) {
+            None => "No display",
+            Some(d) if !d.enabled => "Switched off",
+            Some(d) => match d.output.as_str() {
+                own_screen::OUTPUT => "Own screen",
+                "window" => "Window",
+                "off" => "No output",
+                _ => "Full screen",
+            },
+        };
+        let output = theme::line(ui, current, FontId::proportional(15.0), 120.0);
+        // The same width in every state, so nothing next to it ever moves.
+        let hotkey_width = if hotkey.size().x > 0.0 { hotkey.size().x + 14.0 } else { 0.0 };
+        let width = CAPSULE + output.size().x + hotkey_width;
+        let capsule = Rect::from_center_size(bar.center(), vec2(width, 50.0));
 
         let name = config.displays.get(&self.display).map_or("No display", |d| &d.name).to_string();
         let room = (capsule.left() - bar.left() - 44.0).max(40.0);
         let button = theme::drop_button(ui, &name, theme::medium(20.0), TEXT, room);
         let button = button.on_hover_text("Displays");
-        menu(ui, &button, AboveOrBelow::Below, 220.0, |ui| {
+        menu::below(ui, &button, 250.0, |ui| {
             for (id, d) in &config.displays {
-                if ui.selectable_label(*id == self.display, &d.name).clicked() {
+                if menu::check(ui, *id == self.display, &d.name) {
                     self.display = id.clone();
                     self.layer = None;
                 }
             }
-            ui.separator();
-            if ui.selectable_label(false, "New display").clicked() {
-                self.new_display(config);
-            }
-            if config.displays.contains_key(&self.display)
-                && ui.selectable_label(false, "Name, size and frame rate…").clicked()
-            {
-                self.panel = Panel::Display;
-            }
+            menu::group(ui);
+            self.display_menu(ui, config);
         });
+        menu::context(&button, |ui| self.display_menu(ui, config));
 
         let right = Rect::from_min_max(pos2(capsule.right(), bar.top()), bar.max);
         region(ui, "right", right, Layout::right_to_left(Align::Center), |ui| {
-            if theme::labeled_icon(ui, Icon::Settings, "Settings").clicked() {
+            let r = theme::labeled_icon(ui, Icon::Settings, "Settings");
+            if r.clicked() {
                 self.panel = Panel::Settings;
             }
+            menu::context(&r, |ui| self.window_menu(ui, config));
         });
-        region(ui, "capsule", capsule, Layout::left_to_right(Align::Center), |ui| {
-            let actual = self.capsule(ui, config, small);
-            if (actual - width).abs() > 0.5 {
-                ui.data_mut(|d| d.insert_temp(width_id, actual));
-                ui.ctx().request_repaint();
-            }
+
+        let t = self.toggle.amount();
+        let ground = ui.interact(capsule, ui.id().with("capsule"), Sense::click());
+        ui.painter().rect_filled(capsule, 25.0, Color32::from_rgba_premultiplied(8, 9, 13, 200));
+        let border = Stroke::new(1.0_f32, mix(glass(28), PAUSED.gamma_multiply(0.5), t));
+        ui.painter().rect_stroke(capsule, 25.0, border, StrokeKind::Inside);
+        region(ui, "capsule", capsule.shrink(4.0), Layout::left_to_right(Align::Center), |ui| {
+            self.capsule(ui, config, hotkey, current);
         });
+        menu::context(&ground, |ui| self.output_menu(ui, config));
     }
 
-    /// Everything about the output in one place. Returns its width.
-    fn capsule(&mut self, ui: &mut Ui, config: &mut Config, small: bool) -> f32 {
+    /// Everything about the output in one place.
+    fn capsule(&mut self, ui: &mut Ui, config: &mut Config, hotkey: Arc<Galley>, current: &str) {
+        ui.spacing_mut().item_spacing.x = 0.0;
         let paused = self.paused();
-        let any_live = config.displays.values().any(|d| d.enabled && d.output != "off");
-        let hotkey = if small { String::new() } else { config.hotkeys.privacy.trim().to_string() };
-        let (fill, text) = match paused {
-            true => (PAUSED, ON_PAUSED),
-            false => (Color32::from_rgba_premultiplied(8, 9, 13, 190), TEXT),
+        let live = config.displays.get(&self.display).is_some_and(|d| d.enabled && d.output != "off");
+        let first = if live { "Live" } else { "Not live" };
+        // Pausing concerns all outputs, also those of other displays.
+        if let Some(to) = self.toggle.ui(ui, first, live, paused, config.hotkeys.privacy.trim()) {
+            self.shared.set_privacy(to);
+        }
+        if hotkey.size().x > 0.0 {
+            ui.add_space(14.0);
+            let (rect, _) = ui.allocate_exact_size(hotkey.size(), Sense::hover());
+            ui.painter().galley_with_override_text_color(rect.min, hotkey, SECONDARY);
+        }
+        ui.add_space(14.0);
+        let (line, _) = ui.allocate_exact_size(vec2(1.0, 20.0), Sense::hover());
+        ui.painter().rect_filled(line, 0.0, glass(40));
+        ui.add_space(14.0);
+        let button = theme::drop_button(ui, current, FontId::proportional(15.0), TEXT, 120.0);
+        let button = button.on_hover_text("Where the picture is shown");
+        menu::below(ui, &button, 330.0, |ui| self.outputs(ui, config));
+        menu::context(&button, |ui| self.output_menu(ui, config));
+    }
+
+    fn outputs(&mut self, ui: &mut Ui, config: &mut Config) {
+        let Some(d) = config.displays.get_mut(&self.display) else { return };
+        if !d.enabled {
+            if menu::item(ui, Icon::Play, "Switch this display on", "") {
+                d.enabled = true;
+            }
+            return;
+        }
+        let own = d.output == own_screen::OUTPUT;
+        if menu::check_with(ui, own, "Own screen", "sound in Discord") && !own {
+            self.screen.choose(&self.display, d);
+        }
+        let mut others = vec![("window".to_string(), "Window".to_string(), "picture only")];
+        for m in desktop::monitors().into_iter().filter(|m| !m.primary && !m.is_own()) {
+            others.push((format!("monitor:{}", m.id), format!("Full screen on {}", m.label()), ""));
+        }
+        others.push(("off".into(), "Off".into(), ""));
+        for (output, name, note) in others {
+            if menu::check_with(ui, d.output == output, &name, note) {
+                d.output = output;
+            }
+        }
+    }
+
+    fn output_menu(&mut self, ui: &mut Ui, config: &mut Config) {
+        self.pause_item(ui, config);
+        menu::group(ui);
+        self.outputs(ui, config);
+        menu::group(ui);
+        if menu::item(ui, Icon::Settings, "Change the hotkey…", "") {
+            self.panel = Panel::Settings;
+        }
+    }
+
+    fn pause_item(&self, ui: &mut Ui, config: &Config) {
+        let paused = self.paused();
+        let (icon, text) = if paused { (Icon::Play, "Resume output") } else { (Icon::Pause, "Pause output") };
+        if menu::item(ui, icon, text, config.hotkeys.privacy.trim()) {
+            self.shared.set_privacy(!paused);
+        }
+    }
+
+    /// For the display itself, wherever its name, size or frame rate is shown.
+    fn display_menu(&mut self, ui: &mut Ui, config: &mut Config) {
+        if let Some(d) = config.displays.get_mut(&self.display) {
+            if menu::item(ui, Icon::Edit, "Name, size and frame rate…", "") {
+                self.panel = Panel::Display;
+            }
+            let (icon, text) = if d.enabled { (Icon::Quit, "Switch off") } else { (Icon::Play, "Switch on") };
+            if menu::item(ui, icon, text, "") {
+                d.enabled = !d.enabled;
+            }
+        }
+        if menu::item(ui, Icon::Plus, "New display", "") {
+            self.new_display(config);
+        }
+    }
+
+    /// For everything that has no menu of its own.
+    fn window_menu(&mut self, ui: &mut Ui, config: &mut Config) {
+        self.pause_item(ui, config);
+        if config.displays.contains_key(&self.display) && menu::item(ui, Icon::Plus, "New scene", "") {
+            self.new_scene(config);
+        }
+        menu::group(ui);
+        let hide = &mut config.application.hide_editor_from_capture;
+        let (icon, text) = match *hide {
+            true => (Icon::Visible, "Show editor in streams"),
+            false => (Icon::Hidden, "Hide editor from streams"),
         };
-        let border = if paused { Color32::TRANSPARENT } else { glass(28) };
-        let frame = Frame::new().fill(fill).stroke(Stroke::new(1.0_f32, border)).corner_radius(26);
-        let frame = frame.inner_margin(Margin { left: 20, right: 4, top: 4, bottom: 4 });
-        let response = frame.show(ui, |ui| {
-            ui.set_height(42.0);
-            ui.spacing_mut().item_spacing.x = 14.0;
-            let d = config.displays.get_mut(&self.display);
-            let live = d.as_ref().is_some_and(|d| d.enabled && d.output != "off");
-            let state = match (paused, live) {
-                (true, _) => "Paused",
-                (_, true) => "Live",
-                _ if d.as_ref().is_some_and(|d| !d.enabled) => "Switched off",
-                _ => "Not live",
-            };
-            let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
-            match (paused, live) {
-                (true, _) => {
-                    ui.painter().rect_filled(Rect::from_center_size(dot.center(), Vec2::splat(11.0)), 2.5, text);
-                }
-                (_, true) => {
-                    ui.painter().circle_filled(dot.center(), 9.0, LIVE.gamma_multiply(0.25));
-                    ui.painter().circle_filled(dot.center(), 5.0, LIVE);
-                }
-                _ => {
-                    ui.painter().circle_stroke(dot.center(), 4.5, Stroke::new(1.5_f32, SECONDARY));
-                }
-            }
-            ui.label(RichText::new(state).font(theme::semibold(15.0)).color(text));
-            if let Some(d) = d {
-                if paused {
-                    if any_live && !small {
-                        ui.label(RichText::new("Others see “Paused”").color(text));
-                    }
-                } else if d.enabled {
-                    let id = self.display.clone();
-                    output_menu(ui, &id, d, &mut self.screen);
-                }
-            }
-            // Pausing concerns all outputs, also those of other displays.
-            if paused {
-                let r = theme::pill(ui, Icon::Play, "Resume", &hotkey, ON_PAUSED, Color32::from_rgb(255, 226, 178));
-                if r.on_hover_text("Shows the scene again").clicked() {
-                    self.shared.set_privacy(false);
-                }
-            } else if any_live {
-                let r = theme::pill(ui, Icon::Pause, "Pause", &hotkey, TEXT, GROUND);
-                if r.on_hover_text("Shows “Paused” instead of the scene on all outputs").clicked() {
-                    self.shared.set_privacy(true);
-                }
-            } else {
-                ui.add_space(6.0);
-            }
-        });
-        response.response.rect.width()
+        if menu::item(ui, icon, text, "") {
+            *hide = !*hide;
+        }
+        if menu::item(ui, Icon::Settings, "Settings…", "") {
+            self.panel = Panel::Settings;
+        }
+        menu::group(ui);
+        if menu::item(ui, Icon::Quit, "Quit vscene", "") {
+            self.shared.emit(UiEvent::Quit);
+        }
     }
 
     /// A line for problems that need attention. Returns its place if there is one.
@@ -388,28 +459,6 @@ impl Editor {
         self.remember =
             active.filter(|id| Some(*id) == drawn && !self.paused()).and_then(|id| self.thumbs.get(id)).copied();
     }
-}
-
-fn output_menu(ui: &mut Ui, id: &str, d: &mut Display, screen: &mut ScreenSetup) {
-    let current = match d.output.as_str() {
-        own_screen::OUTPUT => "Own screen",
-        "window" => "Window",
-        "off" => "Choose an output",
-        _ => "Full screen",
-    };
-    let button = theme::drop_button(ui, current, FontId::proportional(15.0), TEXT, 180.0);
-    let button = button.on_hover_text("Where the picture is shown");
-    menu(ui, &button, AboveOrBelow::Below, 300.0, |ui| {
-        let own = d.output == own_screen::OUTPUT;
-        if ui.selectable_label(own, "Own screen (picture and sound in Discord)").clicked() && !own {
-            screen.choose(id, d);
-        }
-        ui.selectable_value(&mut d.output, "window".into(), "Window (picture only)");
-        for m in desktop::monitors().into_iter().filter(|m| !m.primary && !m.is_own()) {
-            ui.selectable_value(&mut d.output, format!("monitor:{}", m.id), format!("Full screen on {}", m.label()));
-        }
-        ui.selectable_value(&mut d.output, "off".into(), "Off");
-    });
 }
 
 /// Text in the middle of an empty area.
