@@ -24,7 +24,7 @@ use winit::window::{Window, WindowId};
 
 use crate::close::{CloseDialog, Decision};
 use crate::editor::Editor;
-use crate::painter::{Painter, TextureStore};
+use crate::painter::{Live, Painter, TextureStore};
 use crate::theme;
 
 pub const PREVIEW: TextureId = TextureId::User(1);
@@ -227,6 +227,8 @@ impl App {
         if let Err(e) = editor.hide_from_capture(self.shared.config().application.hide_editor_from_capture) {
             self.editor.problem = Some(format!("{e:#}"));
         }
+        let [r, g, b, _] = theme::GROUND.to_array();
+        desktop::set_title_bar_color(editor.hwnd()?, [r, g, b]);
         editor.window.set_visible(true);
         self.window = Some(editor);
         self.next_frame = Some(Instant::now());
@@ -249,7 +251,7 @@ impl App {
         let (editor, close) = (&mut self.editor, &mut self.close);
         let mut answer = None;
         let out = self.egui.run(input, |ctx| {
-            editor.ui(ctx, &preview);
+            editor.ui(ctx);
             answer = answer.or(close.ui(ctx));
         });
         if let Some((decision, remember)) = answer {
@@ -273,10 +275,13 @@ impl App {
         } else {
             w.painter = None;
         }
+        self.editor.ready.clear();
         if let Some(p) = &mut w.painter {
             let primitives = self.egui.tessellate(out.shapes, out.pixels_per_point);
-            let texture = self.editor.display_texture(&preview).map(|t| (PREVIEW, t));
-            p.paint((size.width, size.height), out.pixels_per_point, &primitives, &mut self.textures, texture)?;
+            let picture = self.editor.display_texture(&preview).map(|t| (PREVIEW, t));
+            let live = Live { picture, remember: self.editor.remember(), thumbs: &self.editor.thumbs() };
+            p.paint((size.width, size.height), out.pixels_per_point, &primitives, &mut self.textures, live)?;
+            self.editor.ready = p.thumbs();
         }
         self.textures.free(&out.textures_delta.free);
         Ok(())

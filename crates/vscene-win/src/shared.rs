@@ -33,6 +33,8 @@ pub struct DisplayStatus {
     /// CPU time spent on composing and presenting a frame.
     pub frame_ms: f32,
     pub output: String,
+    /// Whether `output` describes a problem.
+    pub output_failed: bool,
 }
 
 pub struct Image {

@@ -55,9 +55,14 @@ Windows SmartScreen may show a warning on the first start.
 
 ## First steps
 
-1. Click **+ Add** next to *Layers* and choose a window or monitor.
-2. Drag the layer to move it, or drag a corner to resize it.
-3. Choose an **Output** at the top: *Own screen*, *Window*, or *Full screen on* a second monitor.
+1. Click **Window** or **Monitor** in the empty scene, or one of the symbols under *Layers* later.
+2. Drag the layer to move it, or drag a corner to resize it. Its properties appear below the list.
+3. Click **Choose an output** at the top: *Own screen*, *Window*, or *Full screen on* a second monitor.
+4. Add more scenes with **+** at the bottom, and click a scene to show it. Its **...** button leads to its
+   name, background and hotkey.
+
+The top of the editor always says whether you are live. While the output is paused, the whole window
+turns amber.
 
 If you close the editor while an output is running, vscene asks whether to keep the output running.
 To get the editor back, start vscene again or double-click its icon next to the clock.
@@ -69,7 +74,7 @@ Without a running output, closing the editor quits vscene.
 | Drag the middle of a side | Change only the width or height; pictures are cut off, not distorted |
 | Drag a corner with <kbd>Shift</kbd> | Switch between free and fixed aspect ratio |
 | Arrow keys, with <kbd>Shift</kbd> | Move by 1 pixel, by 10 pixels |
-| Drag in the *Layers* list, or **Move up** and **Move down** | Change which layer covers which |
+| Drag in the *Layers* list, or the arrows below it | Change which layer covers which |
 | <kbd>Delete</kbd> | Remove the selected layer |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> | Pause or resume all outputs (works everywhere, can be changed) |
 
@@ -110,7 +115,7 @@ Choose **Full screen on ...** as output, and share that screen in Discord.
 
 ### Hiding vscene itself
 
-If you share a whole screen, turn on **vscene > Hide this editor from streams and screenshots**. You still
+If you share a whole screen, turn on **Settings > Hide this editor from streams and screenshots**. You still
 see the editor, but viewers see what is behind it. The output window stays visible to them, because it is
 what you share. File dialogs and the tray menu are not hidden.
 
@@ -137,7 +142,7 @@ vscene privacy on
 
 Everything you do in the editor is saved in `%APPDATA%\vscene\config.toml`. Profiles are stored next to
 it in `profiles\`. To use one of the examples from [`configs`](configs), copy it to `profiles\` and load
-it from the *Profiles* menu.
+it under *Settings*.
 
 ```toml
 version = 1

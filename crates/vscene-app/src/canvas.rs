@@ -1,13 +1,14 @@
 //! The live preview with selection, moving, resizing and snapping.
 
-use egui::{pos2, vec2, Color32, CursorIcon, Key, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use egui::epaint::{RectShape, Shadow};
+use egui::{pos2, vec2, Align2, Color32, CursorIcon, Key, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 use vscene_core::geometry::{corners, hit, resize, resize_side, snap, snap_targets};
 use vscene_core::{Display, Fit, Layer, Scene, Source};
 
 use crate::app::PREVIEW;
-use crate::theme::{ACCENT, SECONDARY};
+use crate::theme::{self, glass, GROUND};
 
-const HANDLE: f32 = 9.0;
+const HANDLE: f32 = 10.0;
 const SNAP: f32 = 7.0;
 
 /// What the user grabbed. Both count clockwise, from the top left corner and from the top side.
@@ -39,22 +40,31 @@ pub struct Canvas {
     drag: Option<Drag>,
 }
 
+/// White with a dark edge, so it can be seen on every picture.
+fn mark(painter: &Painter, a: Pos2, b: Pos2, width: f32) {
+    painter.line_segment([a, b], Stroke::new(width + 2.0, Color32::from_black_alpha(110)));
+    painter.line_segment([a, b], Stroke::new(width, Color32::WHITE));
+}
+
 impl Canvas {
-    pub fn ui(&mut self, ui: &mut Ui, display: &Display, scene: &mut Scene, selected: &mut Option<String>) {
+    /// Returns the place of the picture.
+    pub fn ui(&mut self, ui: &mut Ui, display: &Display, scene: &mut Scene, selected: &mut Option<String>) -> Rect {
         let (w, h) = (display.width as f32, display.height as f32);
         let area = ui.available_rect_before_wrap();
-        let response = ui.allocate_rect(area, Sense::click_and_drag());
-        let inner = area.shrink(16.0);
-        let zoom = (inner.width() / w).min(inner.height() / h).max(0.01);
-        let view = Rect::from_center_size(inner.center(), vec2(w, h) * zoom);
+        // Handles at the edge of the picture stay easy to grab.
+        let response = ui.allocate_rect(area.expand(HANDLE), Sense::click_and_drag());
+        let zoom = (area.width() / w).min(area.height() / h).max(0.01);
+        let view = Align2::CENTER_TOP.align_size_within_rect(vec2(w, h) * zoom, area);
         let to_screen = |(x, y): (f32, f32)| view.min + vec2(x, y) * zoom;
         let to_canvas = |p: Pos2| ((p - view.min) / zoom).to_pos2();
-        let painter = ui.painter_at(area);
+        let painter = ui.painter_at(area.expand(HANDLE));
 
-        painter.rect_filled(view, 0.0, Color32::BLACK);
-        painter.image(PREVIEW, view, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        let border = Stroke::new(1.0_f32, Color32::from_gray(80));
-        painter.rect_stroke(view, 0.0, border, egui::StrokeKind::Outside);
+        let shadow = Shadow { offset: [0, 18], blur: 60, spread: 0, color: Color32::from_black_alpha(130) };
+        ui.painter().add(shadow.as_shape(view, 8.0));
+        painter.rect_filled(view, 8.0, Color32::BLACK);
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        painter.add(RectShape::filled(view, 8.0, Color32::WHITE).with_texture(PREVIEW, uv));
+        painter.rect_stroke(view, 8.0, Stroke::new(1.0_f32, glass(22)), StrokeKind::Outside);
 
         let pointer = response.interact_pointer_pos().or(response.hover_pos());
         let handle_at = |scene: &Scene, id: &Option<String>, p: Pos2| {
@@ -105,10 +115,10 @@ impl Canvas {
             }
         }
         if let Some(x) = guides.0 {
-            painter.line_segment([to_screen((x, 0.0)), to_screen((x, h))], Stroke::new(1.0_f32, ACCENT));
+            mark(&painter, to_screen((x, 0.0)), to_screen((x, h)), 1.0);
         }
         if let Some(y) = guides.1 {
-            painter.line_segment([to_screen((0.0, y)), to_screen((w, y))], Stroke::new(1.0_f32, ACCENT));
+            mark(&painter, to_screen((0.0, y)), to_screen((w, y)), 1.0);
         }
 
         if let Some(p) = response.hover_pos() {
@@ -124,41 +134,47 @@ impl Canvas {
             }
         }
 
-        let typing = ui.ctx().memory(|m| m.focused().is_some());
+        // Keys belong to a text field or an open panel first.
+        let typing = ui.ctx().memory(|m| m.focused().is_some() || m.top_modal_layer().is_some());
         if let Some(i) = selected.as_ref().and_then(|id| scene.layer_index(id)) {
             if !typing && self.drag.is_none() {
                 if ui.input(|i| i.key_pressed(Key::Delete)) {
                     scene.layers.remove(i);
                     *selected = None;
-                    return;
+                    return view;
                 }
                 nudge(ui, &mut scene.layers[i]);
             }
             let l = &scene.layers[i];
             let c = corners(l).map(to_screen);
-            let color = if l.locked { Color32::from_gray(150) } else { ACCENT };
             for k in 0..4 {
-                painter.line_segment([c[k], c[(k + 1) % 4]], Stroke::new(1.5_f32, color));
+                mark(&painter, c[k], c[(k + 1) % 4], 1.5);
             }
             if !l.locked {
                 for (handle, at) in handles(l) {
                     let size = if matches!(handle, Handle::Corner(_)) { HANDLE } else { HANDLE - 2.0 };
-                    let r = Rect::from_center_size(to_screen(at), Vec2::splat(size));
-                    painter.rect_filled(r, 2.0, Color32::WHITE);
-                    painter.rect_stroke(r, 2.0, Stroke::new(1.5_f32, color), egui::StrokeKind::Inside);
+                    painter.circle_filled(to_screen(at), size / 2.0 + 1.0, Color32::from_black_alpha(110));
+                    painter.circle_filled(to_screen(at), size / 2.0, Color32::WHITE);
                 }
             }
+            let name = if l.locked { format!("{} (locked)", l.id) } else { l.id.clone() };
+            name_tag(ui, &painter, Rect::from_points(&c), area, &name);
         }
-        if scene.layers.is_empty() {
-            painter.text(
-                view.center(),
-                egui::Align2::CENTER_CENTER,
-                "This scene is empty. Use \"+ Add\" to show a window, monitor, image or text.",
-                egui::FontId::proportional(16.0),
-                SECONDARY,
-            );
-        }
+        view
     }
+}
+
+/// Above the layer if there is room, otherwise inside of it.
+fn name_tag(ui: &Ui, painter: &Painter, layer: Rect, area: Rect, name: &str) {
+    let text = theme::line(ui, name, theme::medium(12.0), 180.0);
+    let size = text.size() + vec2(16.0, 8.0);
+    let y = if layer.top() - size.y - 9.0 >= area.top() { layer.top() - size.y - 9.0 } else { layer.top() + 9.0 };
+    let x = layer.left().min(area.right() - size.x).max(area.left());
+    let y = y.clamp(area.top(), (area.bottom() - size.y).max(area.top()));
+    let tag = Rect::from_min_size(pos2(x, y), size);
+    painter.rect_filled(tag, 7.0, Color32::WHITE);
+    let place = Align2::CENTER_CENTER.anchor_size(tag.center(), text.size());
+    painter.galley_with_override_text_color(place.min, text, GROUND);
 }
 
 fn nudge(ui: &Ui, l: &mut Layer) {

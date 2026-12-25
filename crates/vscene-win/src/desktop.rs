@@ -5,7 +5,9 @@ use serde::Serialize;
 use vscene_core::Source;
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+use windows::Win32::Graphics::Dwm::{
+    DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -168,6 +170,12 @@ pub fn find_window<'a>(windows: &'a [WindowInfo], title: &str, process: &str) ->
 
 /// Hides a window of this process from every capture, or shows it again. It stays visible on the
 /// screen itself.
+/// Lets the title bar blend in with the editor. Windows 10 ignores the color.
+pub fn set_title_bar_color(hwnd: HWND, [r, g, b]: [u8; 3]) {
+    let color = u32::from_le_bytes([r, g, b, 0]);
+    let _ = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, (&raw const color).cast(), 4) };
+}
+
 pub fn set_hidden_from_capture(hwnd: HWND, hidden: bool) -> anyhow::Result<()> {
     let affinity = if hidden { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
     unsafe { SetWindowDisplayAffinity(hwnd, affinity) }.context("changing the capture visibility of the editor")

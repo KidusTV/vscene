@@ -5,7 +5,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
-use egui::{Id, Modal, RichText, Ui};
+use egui::{Id, Modal, Ui};
 use vscene_core::{Config, Display};
 use vscene_win::own_screen;
 use vscene_win::windows::core::{w, HSTRING};
@@ -14,6 +14,9 @@ use vscene_win::windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTH
 use vscene_win::windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
 use vscene_win::windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 use vscene_win::windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+use crate::fields::{confirmed, setting};
+use crate::theme;
 
 const INSTALL: &str = "--install-screen";
 const REMOVE: &str = "--remove-screen";
@@ -104,32 +107,31 @@ impl ScreenSetup {
         }
     }
 
-    /// Offers the setup if the canvas was changed to a size that the screen does not have.
-    pub fn size_hint(&mut self, ui: &mut Ui, id: &str, d: &Display) {
+    /// Whether the canvas was changed to a size that the screen does not have.
+    pub fn lacks_size(&mut self, d: &Display) -> bool {
         if d.output != own_screen::OUTPUT || !matches!(self.step, Step::Idle) {
-            return;
+            return false;
         }
         let size = (d.width, d.height);
         let fresh = self.checked.filter(|c| c.1 == size && c.0.elapsed() < Duration::from_secs(2));
-        let (_, _, missing) =
-            *self.checked.insert(fresh.unwrap_or_else(|| (Instant::now(), size, own_screen::needs_setup(size))));
-        if missing && ui.button(format!("Set screen to {}x{}...", size.0, size.1)).clicked() {
-            self.step = Step::Ask(id.into(), size);
-        }
+        self.checked.insert(fresh.unwrap_or_else(|| (Instant::now(), size, own_screen::needs_setup(size)))).2
+    }
+
+    /// Offers to set the screen up for the size of the canvas.
+    pub fn ask(&mut self, id: &str, d: &Display) {
+        self.step = Step::Ask(id.into(), (d.width, d.height));
     }
 
     pub fn remove_button(&mut self, ui: &mut Ui, config: &mut Config) {
         if !matches!(self.step, Step::Idle) || !own_screen::installed() {
             return;
         }
-        ui.menu_button("Remove vscene's screen", |ui| {
-            ui.label("Outputs that use it are switched off.");
-            if ui.button("Remove it from Windows").clicked() {
+        setting(ui, "vscene's own screen", |ui| {
+            if confirmed(ui, "Remove", "Switch off and remove from Windows") {
                 for d in config.displays.values_mut().filter(|d| d.output == own_screen::OUTPUT) {
                     d.output = "off".into();
                 }
                 self.start(None, REMOVE.into());
-                ui.close_menu();
             }
         });
     }
@@ -142,7 +144,7 @@ impl ScreenSetup {
                 let (id, (w, h)) = (id.clone(), *size);
                 let mut go = false;
                 let mut close = false;
-                let modal = Modal::new(Id::new("own screen")).show(ctx, |ui| {
+                let modal = Modal::new(Id::new("own screen")).frame(theme::dialog(ctx)).show(ctx, |ui| {
                     ui.set_width(430.0);
                     if own_screen::installed() {
                         ui.heading(format!("Add {w}x{h} to vscene's screen"));
@@ -165,7 +167,7 @@ impl ScreenSetup {
                     }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        go = ui.button(RichText::new("Set up").strong()).clicked();
+                        go = theme::primary(ui, "Set up").clicked();
                         close = ui.button("Cancel").clicked();
                     });
                 });
@@ -176,7 +178,7 @@ impl ScreenSetup {
                 }
             }
             Step::Working(id, rx) => {
-                Modal::new(Id::new("own screen")).show(ctx, |ui| {
+                Modal::new(Id::new("own screen")).frame(theme::dialog(ctx)).show(ctx, |ui| {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label("Waiting for Windows...");
@@ -197,7 +199,7 @@ impl ScreenSetup {
             }
             Step::Failed(text) => {
                 let mut close = false;
-                let modal = Modal::new(Id::new("own screen")).show(ctx, |ui| {
+                let modal = Modal::new(Id::new("own screen")).frame(theme::dialog(ctx)).show(ctx, |ui| {
                     ui.label(text);
                     close = ui.button("Close").clicked();
                 });
