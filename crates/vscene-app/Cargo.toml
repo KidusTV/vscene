@@ -1,0 +1,17 @@
+[package]
+name = "vscene-app"
+description = "Scene editor, tray icon and engine host"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+anyhow.workspace = true
+egui = "0.31"
+egui-winit = { version = "0.31", default-features = false, features = ["clipboard"] }
+rfd = "0.15"
+serde_json.workspace = true
+tray-icon = { version = "0.20", default-features = false }
+vscene-core.workspace = true
+vscene-win.workspace = true
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }

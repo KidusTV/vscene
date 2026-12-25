@@ -1,0 +1,24 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(windows)]
+mod app;
+#[cfg(windows)]
+mod canvas;
+#[cfg(windows)]
+mod editor;
+#[cfg(windows)]
+mod painter;
+
+#[cfg(windows)]
+fn main() {
+    if let Err(e) = app::run() {
+        app::message_box(&format!("{e:#}"));
+        std::process::exit(1);
+    }
+}
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("vscene only runs on Windows");
+    std::process::exit(1);
+}

@@ -1,0 +1,56 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked -- --nocapture --test-threads=1
+      - name: Release build
+        run: cargo build --release --workspace --locked
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory vscene | Out-Null
+          Copy-Item target/release/vscene.exe, target/release/vscene-app.exe, README.md vscene
+          Copy-Item configs vscene/configs -Recurse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vscene-windows-x64
+          path: vscene
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vscene-windows-x64
+          path: vscene
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip -r vscene-windows-x64.zip vscene
+          gh release create "$GITHUB_REF_NAME" vscene-windows-x64.zip --repo "$GITHUB_REPOSITORY" --generate-notes

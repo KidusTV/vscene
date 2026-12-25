@@ -1,0 +1,32 @@
+version = 1
+
+[application]
+start_minimized = false
+restore_after_boot = false
+
+[hotkeys]
+privacy = "Ctrl+Alt+P"
+
+[displays.main]
+name = "vscene Output"
+width = 1920
+height = 1080
+refresh_num = 60
+refresh_den = 1
+enabled = true
+# "off", "window" or "monitor:<name>", e.g. "monitor:DISPLAY2"
+output = "window"
+
+[scenes.default]
+name = "Default Scene"
+target_display = "main"
+background = "#101010"
+
+[[scenes.default.layers]]
+id = "desktop"
+source = "monitor"
+monitor_selector = "primary"
+x = 0
+y = 0
+width = 1920
+height = 1080

@@ -1,0 +1,50 @@
+# A game on the left, a chat window on the right and a status line below it.
+version = 1
+
+[displays.coop]
+name = "Discord Co-Op"
+width = 1920
+height = 1080
+refresh_num = 60
+refresh_den = 1
+output = "window"
+
+[scenes.coop]
+name = "Discord Co-Op"
+target_display = "coop"
+background = "#101010"
+hotkey = "Ctrl+Alt+1"
+
+[[scenes.coop.layers]]
+id = "game"
+source = "window"
+# Adjust: part of the window title, and optionally the program.
+window_selector = "GameWindow"
+# process = "game.exe"
+x = 0
+y = 0
+width = 1280
+height = 1080
+z_index = 0
+
+[[scenes.coop.layers]]
+id = "chat"
+source = "window"
+window_selector = "ChatWindow"
+x = 1280
+y = 0
+width = 640
+height = 900
+z_index = 1
+
+[[scenes.coop.layers]]
+id = "status"
+source = "text"
+text = "CO-OP SESSION  {time}"
+size = 40
+bold = true
+x = 1280
+y = 920
+width = 640
+height = 80
+z_index = 2
