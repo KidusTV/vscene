@@ -13,6 +13,7 @@ use vscene_win::shared::lock;
 use super::{Editor, Panel};
 use crate::icons::{self, Icon};
 use crate::menu;
+use crate::theme::Hint as _;
 use crate::theme::{self, glass, DANGER, SECONDARY, TEXT, WARNING};
 
 /// Hotkeys come back this long after the editor stopped asking for keys, for whatever reason.
@@ -182,7 +183,7 @@ impl Editor {
             let color = if remove.hovered() { DANGER } else { SECONDARY };
             icons::paint(ui.painter(), square(bin.center(), 15.0), Icon::Trash, color);
             theme::focus_ring(ui, &remove, 8.0);
-            let remove = remove.on_hover_text("Remove this hotkey").clicked();
+            let remove = remove.hint("Remove this hotkey").clicked();
 
             let failed = taken.contains(&b.keys);
             let field = Rect::from_min_max(
@@ -203,7 +204,7 @@ impl Editor {
                 change |= menu::item(ui, Icon::Keyboard, "Change the keys…", "");
                 gone |= menu::delete(ui, "Remove hotkey", "");
             });
-            row.on_hover_text(label);
+            row.hint(label);
             if gone {
                 config.set_hotkey(&b.action, "");
             } else if change {
@@ -293,11 +294,7 @@ fn key_field(ui: &Ui, rect: Rect, id: Id, keys: &str, failed: bool) -> Response 
     };
     super::centered(ui, rect.shrink2(vec2(8.0, 0.0)), text, FontId::proportional(13.5), color);
     theme::focus_ring(ui, &r, 9.0);
-    r.on_hover_text(if failed {
-        "Already in use elsewhere. Click to choose other keys"
-    } else {
-        "Click to choose the keys"
-    })
+    r.hint(if failed { "Already in use elsewhere. Click to choose other keys" } else { "Click to choose the keys" })
 }
 
 /// Draws the keys like those of a keyboard. While `open`, more are expected.

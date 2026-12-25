@@ -13,9 +13,17 @@ use super::{shorten, Editor, Panel};
 use crate::fields::{color_field, confirmed, row, text_field};
 use crate::icons::{self, Icon};
 use crate::menu;
+use crate::theme::Hint as _;
 use crate::theme::{self, glass, GROUND, SECONDARY, TEXT};
 
 const FULL: Rect = Rect { min: pos2(0.0, 0.0), max: pos2(1.0, 1.0) };
+
+/// Room below the pictures for the names and the scroll thumb.
+pub const NAME: f32 = 40.0;
+/// Around a picture, for the ring of the active scene.
+const RING: f32 = 3.0;
+/// From a picture to the middle of its name.
+const LINE: f32 = 16.0;
 
 impl Editor {
     pub(super) fn new_scene(&mut self, config: &mut Config) {
@@ -42,8 +50,10 @@ impl Editor {
             }
         });
         let Some(d) = config.displays.get(&self.display).cloned() else { return };
-        let corner = Rect::from_min_max(pos2(area.right() - side, area.top()), pos2(area.right(), area.top() + height));
-        super::region(ui, "display", corner, Layout::right_to_left(Align::Max), |ui| {
+        // On the same line as the names of the scenes.
+        let line = area.top() + height + LINE;
+        let corner = Rect::from_min_max(pos2(area.right() - side, line - 14.0), pos2(area.right(), line + 14.0));
+        super::region(ui, "display", corner, Layout::right_to_left(Align::Center), |ui| {
             let fps = format!("{:.2}", d.refresh_hz()).trim_end_matches('0').trim_end_matches('.').to_string();
             let text = format!("{} x {}   {fps} fps", d.width, d.height);
             let mut hint = "Size and frame rate".to_string();
@@ -51,18 +61,18 @@ impl Editor {
                 // Frames are only drawn when something changes, so this is often less.
                 hint += &format!("\nNow drawing {:.0} fps, {:.1} ms per frame\n{}", s.fps, s.frame_ms, status.gpu);
             }
-            let r = theme::text_button(ui, &text, SECONDARY).on_hover_text(hint);
+            let r = theme::text_button(ui, &text, SECONDARY).hint(hint);
             if r.clicked() {
                 self.panel = Panel::Display;
             }
             menu::context(&r, |ui| self.display_menu(ui, config));
         });
 
-        let list = Rect::from_min_max(area.min, pos2(corner.left() - 16.0, area.bottom()));
+        let list = Rect::from_min_max(area.min - vec2(RING, RING), pos2(corner.left() - 16.0, area.bottom()));
         super::region(ui, "scenes", list, Layout::top_down(Align::Min), |ui| {
             ScrollArea::horizontal().auto_shrink([false, true]).show(ui, |ui| {
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 14.0;
+                    ui.spacing_mut().item_spacing.x = 16.0 - 2.0 * RING;
                     self.tiles(ui, config, &d, height);
                 });
             });
@@ -100,7 +110,7 @@ impl Editor {
                 let icon = Rect::from_center_size(at.center(), Vec2::splat(13.0));
                 icons::paint(ui.painter(), icon, Icon::More, TEXT);
                 theme::focus_ring(ui, &r, 7.0);
-                let r = r.on_hover_text("Name, hotkey, background, duplicate, delete");
+                let r = r.hint("Scene settings");
                 if r.clicked() {
                     self.edited = Some(id.clone());
                     self.panel = Panel::Scene(tile.rect.left() as i32);
@@ -163,7 +173,7 @@ impl Editor {
             return;
         };
         ui.heading("Scene");
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         ui.push_id(&id, |ui| {
             row(ui, "Name", 96.0, |ui| text_field(ui, "name", &mut scene.name, ""));
             row(ui, "Background", 96.0, |ui| color_field(ui, &mut scene.background));
@@ -188,9 +198,9 @@ impl Editor {
 
 /// A square as high as the pictures, with its label on the line of the names.
 fn new_tile(ui: &mut Ui, height: f32) -> Response {
-    let (rect, r) = ui.allocate_exact_size(vec2(height + 6.0, height + 38.0), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(vec2(height + 2.0 * RING, height + NAME), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "New scene"));
-    let view = Rect::from_min_size(rect.min + vec2(3.0, 3.0), Vec2::splat(height));
+    let view = Rect::from_min_size(rect.min + vec2(RING, RING), Vec2::splat(height));
     let hot = ui.ctx().animate_bool(r.id.with("hot"), r.hovered());
     ui.painter().rect_filled(view, 9.0, glass(14 + (hot * 22.0) as u8));
     let border = Stroke::new(1.0_f32, glass(30 + (hot * 50.0) as u8));
@@ -199,17 +209,17 @@ fn new_tile(ui: &mut Ui, height: f32) -> Response {
     icons::paint(ui.painter(), Rect::from_center_size(view.center(), Vec2::splat(20.0)), Icon::Plus, color);
     let text = if height < 72.0 { "New" } else { "New scene" };
     let label = theme::line(ui, text, FontId::proportional(14.0), height + 6.0);
-    theme::place(ui, pos2(view.center().x, view.bottom() + 17.0), Align2::CENTER_CENTER, label, color);
+    theme::place(ui, pos2(view.center().x, view.bottom() + LINE), Align2::CENTER_CENTER, label, color);
     theme::focus_ring(ui, &r, 12.0);
-    r.on_hover_text("New scene")
+    r.hint("New scene")
 }
 
 /// Name and hotkey below the place for the picture, which is returned as well.
 fn scene_tile(ui: &mut Ui, picture: Vec2, s: &Scene, active: bool) -> (Response, Rect) {
-    let width = picture.x.max(96.0) + 6.0;
-    let (rect, r) = ui.allocate_exact_size(vec2(width, picture.y + 38.0), Sense::click());
+    let width = picture.x.max(96.0) + 2.0 * RING;
+    let (rect, r) = ui.allocate_exact_size(vec2(width, picture.y + NAME), Sense::click());
     r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, active, &s.name));
-    let view = Rect::from_min_size(rect.min + vec2(3.0, 3.0), picture);
+    let view = Rect::from_min_size(rect.min + vec2(RING, RING), picture);
     if active {
         ui.painter().rect_stroke(view.expand(1.0), 10.0, Stroke::new(2.0_f32, Color32::WHITE), StrokeKind::Outside);
     } else {
@@ -219,19 +229,19 @@ fn scene_tile(ui: &mut Ui, picture: Vec2, s: &Scene, active: bool) -> (Response,
         ui.painter().rect_stroke(rect, 12.0, Stroke::new(1.5_f32, Color32::WHITE), StrokeKind::Inside);
     }
     let line = |text: &str, font, width| theme::line(ui, text, font, width);
-    let y = view.bottom() + 17.0;
+    let y = view.bottom() + LINE;
     let key = line(s.hotkey.trim(), FontId::proportional(12.0), width * 0.5);
     let room = width - 6.0 - if key.size().x > 0.0 { key.size().x + 8.0 } else { 0.0 };
     let font = if active { theme::semibold(14.0) } else { FontId::proportional(14.0) };
     let name = line(&s.name, font, width - 6.0);
     // A long hotkey must not hide the name.
     let key_fits = name.size().x <= room;
-    theme::place(ui, pos2(rect.left() + 3.0, y), Align2::LEFT_CENTER, name, if active { TEXT } else { SECONDARY });
+    theme::place(ui, pos2(rect.left() + RING, y), Align2::LEFT_CENTER, name, if active { TEXT } else { SECONDARY });
     if key_fits {
-        theme::place(ui, pos2(rect.right() - 3.0, y), Align2::RIGHT_CENTER, key, SECONDARY);
+        theme::place(ui, pos2(rect.right() - RING, y), Align2::RIGHT_CENTER, key, SECONDARY);
     }
     let hint = if s.hotkey.trim().is_empty() { s.name.clone() } else { format!("{} ({})", s.name, s.hotkey) };
-    (r.on_hover_text(hint), view)
+    (r.hint(hint), view)
 }
 
 /// Shows where the layers are, for scenes that were not drawn since vscene started.

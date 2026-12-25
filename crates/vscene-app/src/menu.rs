@@ -94,6 +94,8 @@ pub fn group(ui: &mut Ui) {
 }
 
 fn body(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
+    let now = ui.ctx().cumulative_pass_nr();
+    ui.data_mut(|d| d.insert_temp(Id::new("open menu"), now));
     ui.set_width(width);
     // The layers have the longest menu, and it should fit without scrolling.
     let height = (ui.ctx().screen_rect().height() - 24.0).min(500.0);
@@ -111,6 +113,12 @@ pub fn below(ui: &Ui, button: &Response, width: f32, content: impl FnOnce(&mut U
     egui::popup_above_or_below_widget(ui, id, button, AboveOrBelow::Below, PopupCloseBehavior::CloseOnClick, |ui| {
         body(ui, width, content)
     });
+}
+
+/// Whether any menu was open in the last frame.
+pub fn is_open(ctx: &egui::Context) -> bool {
+    let now = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(Id::new("open menu"))).is_some_and(|seen| now <= seen + 1)
 }
 
 /// Opens a menu at the pointer when `target` is clicked with the right mouse button.

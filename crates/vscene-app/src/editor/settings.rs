@@ -5,11 +5,13 @@ use vscene_core::{free_id, Config, Display, Scene};
 use vscene_win::desktop;
 use vscene_win::shared::UiEvent;
 
+use super::scenes::NAME;
 use super::{shorten, Editor, Panel};
 use crate::fields::{confirmed, dropdown, edit, number_menu, row, setting, text_field, text_input, toggle};
 use crate::icons::Icon;
 use crate::menu;
-use crate::theme::{self, SECONDARY};
+use crate::theme::Hint as _;
+use crate::theme::{self, Space, SECONDARY};
 
 const SIZES: [(u32, u32); 5] = [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3840, 2160)];
 const RATES: [u32; 6] = [30, 50, 60, 75, 120, 144];
@@ -28,16 +30,20 @@ impl Editor {
     /// Shows the open panel, if any.
     pub(super) fn panels(&mut self, ctx: &Context, config: &mut Config) {
         let screen = ctx.screen_rect();
+        let space = Space::new(screen);
+        let below_bar = Vec2::new(-space.side, space.below_bar());
         let (align, offset, width) = match self.panel {
             Panel::None => return,
-            Panel::Settings => (Align2::RIGHT_TOP, Vec2::new(-20.0, 78.0), 400.0),
-            Panel::Hotkeys => (Align2::RIGHT_TOP, Vec2::new(-20.0, 78.0), 460.0),
-            Panel::Display => (Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -60.0), 340.0),
+            Panel::Settings => (Align2::RIGHT_TOP, below_bar, 400.0),
+            Panel::Hotkeys => (Align2::RIGHT_TOP, below_bar, 460.0),
+            Panel::Display => (Align2::RIGHT_BOTTOM, Vec2::new(-space.side, -space.edge - NAME - 8.0), 340.0),
             Panel::Scene(x) => {
-                let x = (x as f32).min(screen.width() - 410.0);
-                (Align2::LEFT_BOTTOM, Vec2::new(x, -(screen.height() * 0.1).clamp(52.0, 90.0) - 60.0), 340.0)
+                let x = (x as f32).min(screen.width() - 388.0 - space.side);
+                (Align2::LEFT_BOTTOM, Vec2::new(x, -space.edge - NAME - self.tile - 12.0), 340.0)
             }
         };
+        // The same distance to the lower edge as to the bar.
+        let height = screen.height() - space.below_bar() - space.side;
         let id = Id::new("panel");
         let modal = Modal::new(id)
             .area(Modal::default_area(id).anchor(align, offset))
@@ -45,8 +51,8 @@ impl Editor {
             .frame(theme::sheet(ctx))
             .show(ctx, |ui| {
                 ui.set_width(width + 48.0);
-                ui.set_max_height(screen.height() - 160.0);
-                theme::scroll(ui, "panel", screen.height() - 160.0, 24, 18.0, |ui| match self.panel {
+                ui.set_max_height(height);
+                theme::scroll(ui, "panel", height, 24, 18.0, |ui| match self.panel {
                     Panel::Settings => self.settings_panel(ui, config),
                     Panel::Hotkeys => self.hotkeys_panel(ui, config),
                     Panel::Display => self.display_panel(ui, config),
@@ -61,7 +67,7 @@ impl Editor {
 
     fn settings_panel(&mut self, ui: &mut Ui, config: &mut Config) {
         ui.heading("Settings");
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         let a = &mut config.application;
         toggle(ui, "Hide this editor from streams and screenshots", &mut a.hide_editor_from_capture);
         toggle(ui, "Start when I sign in", &mut a.restore_after_boot);
@@ -74,11 +80,13 @@ impl Editor {
         });
         self.screen.remove_button(ui, config);
 
+        ui.add_space(4.0);
         ui.separator();
-        ui.label("Profiles").on_hover_text("A profile holds all displays, scenes and settings");
+        ui.add_space(4.0);
+        ui.label("Profiles").hint("A profile holds all displays, scenes and settings");
         ui.horizontal(|ui| {
             let ok = !self.profile_name.trim().is_empty();
-            let (id, width) = (ui.id().with("profile"), ui.available_width() - 92.0);
+            let (id, width) = (ui.id().with("profile"), ui.available_width() - 84.0);
             text_input(ui, id, &mut self.profile_name, |name| edit(name, "Name, e.g. Game night").desired_width(width));
             if ui.add_enabled(ok, Button::new("Save")).clicked() {
                 let r = self.shared.store.save_profile(&self.profile_name, config);
@@ -92,7 +100,7 @@ impl Editor {
         }
         for name in names {
             setting(ui, &shorten(&name, 34), |ui| {
-                if ui.button("Load").on_hover_text(format!("Replaces the current setup with “{name}”")).clicked() {
+                if ui.button("Load").hint(format!("Replaces the current setup with “{name}”")).clicked() {
                     match self.shared.store.load_profile(&name) {
                         Ok(c) => *config = c,
                         Err(e) => self.problem = Some(format!("{e:#}")),
@@ -101,8 +109,10 @@ impl Editor {
                 }
             });
         }
+        ui.add_space(4.0);
         ui.separator();
-        if ui.button("Quit vscene").on_hover_text("Stops all outputs").clicked() {
+        ui.add_space(4.0);
+        if ui.button("Quit vscene").hint("Stops all outputs").clicked() {
             self.shared.emit(UiEvent::Quit);
         }
     }
@@ -114,7 +124,7 @@ impl Editor {
             return;
         };
         ui.heading("Display");
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         ui.push_id(&self.display, |ui| {
             row(ui, "Name", 96.0, |ui| text_field(ui, "name", &mut d.name, ""));
             row(ui, "Size", 96.0, |ui| {

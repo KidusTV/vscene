@@ -14,6 +14,7 @@ use super::{shorten, Editor};
 use crate::fields::{choice, color_field, dropdown, number_menu, row, text_field, text_input, toggle};
 use crate::icons::{self, Icon};
 use crate::menu::{self, Pages};
+use crate::theme::Hint as _;
 use crate::theme::{self, glass, DANGER, GROUND, SECONDARY, TEXT, WARNING};
 
 const EFFECTS: [(Effect, &str); 3] =
@@ -49,23 +50,26 @@ impl Editor {
         theme::card().show(ui, |ui| {
             theme::scroll(ui, "layers", room.height() - 2.0, 16, 18.0, |ui| {
                 ui.label(RichText::new("Layers").font(theme::medium(15.0)));
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 5.0;
-                    let width = (ui.available_width() - 25.0) / 6.0;
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let width = (ui.available_width() - 20.0) / 6.0;
                     for kind in KINDS {
                         let hint = match kind {
                             Icon::Redact => "Add a hidden area. It covers everything below it".into(),
                             _ => format!("Add {}", kind_name(kind).to_lowercase()),
                         };
-                        let r = theme::icon_button(ui, kind, &hint, vec2(width, 34.0), 20);
+                        let r = theme::icon_button(ui, kind, &hint, vec2(width, 32.0), 20);
                         self.add_on_click(ui, &r, kind, scene, d);
                     }
                 });
+                ui.add_space(4.0);
                 self.layer_list(ui, scene, scene_id, d, status);
                 let selected = self.layer.as_ref().and_then(|id| scene.layer_index(id));
                 if let Some(i) = selected {
                     ui.add_space(4.0);
                     ui.separator();
+                    ui.add_space(2.0);
                     let error = status.layers.get(&format!("{scene_id}/{}", scene.layers[i].id));
                     self.selected_layer(ui, scene, i, d, error);
                 }
@@ -80,7 +84,7 @@ impl Editor {
         let block = vec2(size.x * columns as f32 + 8.0 * (columns - 1) as f32, 46.0 + (86 * 4 / columns) as f32);
         let area = Rect::from_center_size(view.center(), block);
         // The background of the scene can have any color.
-        ui.painter().rect_filled(area.expand(20.0), 18.0, GROUND.gamma_multiply(0.86));
+        ui.painter().rect_filled(area.expand(24.0), 18.0, GROUND.gamma_multiply(0.86));
         let title = Rect::from_min_size(area.min, vec2(area.width(), 26.0));
         super::centered(ui, title, "What do you want to show?", theme::medium(17.0), TEXT);
         for (k, kind) in KINDS.into_iter().take(4).enumerate() {
@@ -219,7 +223,7 @@ impl Editor {
             (l.x, l.y, l.width, l.height) = (0.0, 0.0, w, h);
         }
         if menu::item(ui, Icon::Center, "Center on the canvas", "") {
-            (l.x, l.y) = (((w - l.width) / 2.0).round(), ((h - l.height) / 2.0).round());
+            center(l, (w, h));
         }
         if is_picture(&l.source) && menu::item(ui, Icon::Shape, "Use the shape of the source", "") {
             use_shape(l);
@@ -280,7 +284,7 @@ impl Editor {
                 }
             }
             let r = match self.layer_keys.get(&l.id) {
-                Some(keys) => r.on_hover_text(format!("{keys} shows or hides it")),
+                Some(keys) => r.hint(format!("{keys} shows or hides it")),
                 None => r,
             };
             menus.push((r, l.id.clone()));
@@ -288,7 +292,7 @@ impl Editor {
         for (r, id) in menus {
             menu::context(&r, |ui| self.layer_menu(ui, scene, scene_id, &id, d));
         }
-        ui.spacing_mut().item_spacing.y = 7.0;
+        ui.spacing_mut().item_spacing.y = 8.0;
         if let Some((id, slot)) = moved {
             if let Some(from) = scene.layer_index(&id) {
                 scene.move_layer(from, slot);
@@ -306,8 +310,10 @@ impl Editor {
             ui.label(RichText::new(kind).font(theme::medium(15.0)));
             // Dragging needs a steady hand, so the order can also be changed with buttons.
             ui.with_layout(Layout::right_to_left(Side::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let size = Vec2::splat(30.0);
+                // In line with the eye and the lock of the list.
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add_space(2.0);
+                let size = Vec2::splat(28.0);
                 ui.add_enabled_ui(i > 0, |ui| {
                     if theme::icon_button(ui, Icon::MoveDown, "Move down", size, 0).clicked() {
                         target = Some(i.saturating_sub(1));
@@ -334,13 +340,16 @@ impl Editor {
         let mut copy = false;
         let mut delete = false;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = if ui.available_width() < 220.0 { 8.0 } else { 14.0 };
-            if theme::text_button(ui, "Fill", TEXT).on_hover_text("Make it as large as the canvas").clicked() {
+            let size = vec2(40.0, 32.0);
+            if theme::icon_button(ui, Icon::Fill, "Fill the canvas", size, 20).clicked() {
                 (l.x, l.y, l.width, l.height) = (0.0, 0.0, canvas.0, canvas.1);
             }
-            copy = theme::text_button(ui, "Duplicate", TEXT).clicked();
+            if theme::icon_button(ui, Icon::Center, "Center on the canvas", size, 20).clicked() {
+                center(l, canvas);
+            }
+            copy = theme::icon_button(ui, Icon::Copy, "Duplicate", size, 20).clicked();
             ui.with_layout(Layout::right_to_left(Side::Center), |ui| {
-                delete = theme::text_button(ui, "Delete", DANGER).clicked();
+                delete = theme::colored_icon_button(ui, Icon::Trash, "Delete (Del)", size, 20, DANGER).clicked();
             });
         });
         if copy {
@@ -399,7 +408,7 @@ fn layer_row(ui: &mut Ui, l: &mut Layer, selected: bool, error: Option<&String>)
         l.visible = !l.visible;
     }
     match error {
-        Some(e) => r.on_hover_text(e),
+        Some(e) => r.hint(e),
         None => r,
     }
 }
@@ -415,7 +424,7 @@ fn row_switch(ui: &Ui, row: &Response, area: Rect, icon: Icon, on: bool, name: &
     let color = theme::mix(if on { TEXT } else { quiet }, TEXT, hot);
     icons::paint(ui.painter(), Rect::from_center_size(area.center(), Vec2::splat(16.0)), icon, color);
     theme::focus_ring(ui, &r, 8.0);
-    r.on_hover_text(hint).clicked()
+    r.hint(hint).clicked()
 }
 
 fn number(ui: &mut Ui, prefix: &str, value: &mut f32, min: f32, width: f32) {
@@ -479,7 +488,7 @@ fn appearance(ui: &mut Ui, l: &mut Layer, canvas: (f32, f32)) {
         pair(ui, "Part", ("W  ", &mut c.width), ("H  ", &mut c.height), 1.0);
     }
     if is_picture(&l.source)
-        && ui.button("Use the shape of the source").on_hover_text("Shows all of it without borders").clicked()
+        && ui.button("Use the shape of the source").hint("Shows all of it without borders").clicked()
     {
         use_shape(l);
     }
@@ -487,6 +496,10 @@ fn appearance(ui: &mut Ui, l: &mut Layer, canvas: (f32, f32)) {
 
 fn is_picture(source: &Source) -> bool {
     matches!(source, Source::Window { .. } | Source::Monitor { .. } | Source::Image { .. })
+}
+
+fn center(l: &mut Layer, (w, h): (f32, f32)) {
+    (l.x, l.y) = (((w - l.width) / 2.0).round(), ((h - l.height) / 2.0).round());
 }
 
 /// Makes the layer show all of its source without borders.
@@ -527,7 +540,7 @@ fn source_properties(ui: &mut Ui, source: &mut Source) {
             text_input(ui, id, text, |text| {
                 TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY).margin(vec2(10.0, 7.0))
             })
-            .on_hover_text("Filled in for you: {time} {date} {fps} {frametime} {scene}");
+            .hint("Filled in for you: {time} {date} {fps} {frametime} {scene}");
             row(ui, "Font", LABEL, |ui| text_field(ui, "font", font, "Segoe UI"));
             row(ui, "Style", LABEL, |ui| {
                 let width = (ui.available_width() - 92.0).min(80.0);
@@ -536,7 +549,7 @@ fn source_properties(ui: &mut Ui, source: &mut Source) {
                 number_menu(&r, size, Some(64.0));
                 color_field(ui, color);
                 let style = if *bold { theme::semibold(15.0) } else { FontId::proportional(15.0) };
-                if ui.selectable_label(*bold, RichText::new("B").font(style)).on_hover_text("Bold").clicked() {
+                if ui.selectable_label(*bold, RichText::new("B").font(style)).hint("Bold").clicked() {
                     *bold = !*bold;
                 }
             });
@@ -544,7 +557,6 @@ fn source_properties(ui: &mut Ui, source: &mut Source) {
         }
         Source::Color { color } => row(ui, "Color", LABEL, |ui| color_field(ui, color)),
         Source::Redact { mode } => {
-            ui.colored_label(SECONDARY, "Hide with");
             theme::segments(ui, mode, &EFFECTS);
             if *mode != Effect::Blackout {
                 let how = if *mode == Effect::Blur { "Blurred" } else { "Pixelated" };

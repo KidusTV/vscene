@@ -276,8 +276,14 @@ impl App {
             }
         }
         // The picture needs no more, but a moving switch looks rough at that rate.
-        let wait = out.viewport_output.get(&egui::ViewportId::ROOT).map_or(PREVIEW_INTERVAL, |v| v.repaint_delay);
-        self.next_frame = Some(Instant::now() + wait.clamp(ANIMATION_INTERVAL, PREVIEW_INTERVAL));
+        let longest =
+            self.editor.frame_interval().unwrap_or(PREVIEW_INTERVAL).clamp(ANIMATION_INTERVAL, PREVIEW_INTERVAL);
+        let wait = out.viewport_output.get(&egui::ViewportId::ROOT).map_or(longest, |v| v.repaint_delay);
+        self.next_frame = Some(Instant::now() + wait.clamp(ANIMATION_INTERVAL, longest));
+        if w.window.fullscreen().is_some() != self.editor.fullscreen() {
+            let mode = self.editor.fullscreen().then_some(winit::window::Fullscreen::Borderless(None));
+            w.window.set_fullscreen(mode);
+        }
         w.input.handle_platform_output(&w.window, out.platform_output);
         self.textures.update(&out.textures_delta.set);
 
@@ -371,6 +377,7 @@ impl ApplicationHandler<UiEvent> for App {
         }
         match self.decision.take() {
             Some(Decision::Background) => {
+                self.editor.leave_fullscreen();
                 self.window = None;
                 self.next_frame = None;
             }

@@ -39,6 +39,7 @@ Probleme, Rot für Löschen.
 | `menu.rs` | Alle Menüs, per Schaltfläche und per Rechtsklick |
 | `editor.rs` | Aufteilung des Fensters, Hintergrundlicht, Kopfleiste, Hinweiszeile |
 | `editor/layers.rs` | Ebenen und ihre Eigenschaften, Schaltflächen in leeren Szenen |
+| `editor/fullscreen.rs` | Bild der Szene über den ganzen Bildschirm |
 | `editor/scenes.rs` | Szenen als Kacheln, Einstellungen der Szene |
 | `editor/hotkeys.rs`, `keys.rs` | Liste der Hotkeys, Dialog zum Drücken der Tasten, Tastennamen |
 | `editor/settings.rs` | Einstellungen, Profile, Display |
@@ -52,5 +53,7 @@ Probleme, Rot für Löschen.
 - Texte der App bleiben Englisch.
 - Pausiert und Problem nie nur über Farbe zeigen, immer auch mit Text.
 - Ein Schalter bleibt stehen, nur sein Griff bewegt sich. Nichts daneben verschiebt sich.
+- Abstände zwischen den Bereichen kommen aus `theme::Space`, Tooltips aus `theme::Hint`.
+- Schaltflächen mit eindeutigem Symbol haben keinen Text, aber einen Tooltip.
 - Jedes Element hat ein Rechtsklick-Menü aus `menu.rs`. Freie Flächen haben das Menü ihres Bereichs.
 - Bildläufe über `theme::scroll`: Der Griff liegt im Rand neben dem Inhalt.
