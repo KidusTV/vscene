@@ -10,6 +10,8 @@ mod close;
 mod editor;
 #[cfg(windows)]
 mod painter;
+#[cfg(windows)]
+mod screen;
 
 #[cfg(windows)]
 fn main() {

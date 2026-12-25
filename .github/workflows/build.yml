@@ -22,7 +22,16 @@ jobs:
           key: windows-${{ hashFiles('Cargo.lock') }}
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Trust the display driver, which users confirm in a dialog
+        shell: pwsh
+        run: |
+          $signer = (Get-AuthenticodeSignature crates/vscene-win/driver/MttVDD.cat).SignerCertificate
+          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new("TrustedPublisher", "LocalMachine")
+          $store.Open("ReadWrite"); $store.Add($signer); $store.Close()
       - name: Test
+        env:
+          VSCENE_TEST_DRIVER: 1
+        timeout-minutes: 15
         run: cargo test --workspace --locked -- --nocapture --test-threads=1
       - name: Release build
         run: cargo build --release --workspace --locked
@@ -32,6 +41,7 @@ jobs:
           New-Item -ItemType Directory vscene | Out-Null
           Copy-Item target/release/vscene.exe, target/release/vscene-app.exe, README.md vscene
           Copy-Item configs vscene/configs -Recurse
+          Copy-Item crates/vscene-win/driver/LICENSE vscene/LICENSE-virtual-display-driver.txt
       - uses: actions/upload-artifact@v4
         with:
           name: vscene-windows-x64

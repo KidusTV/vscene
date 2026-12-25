@@ -45,11 +45,15 @@ fn data_dir() -> Result<PathBuf> {
 pub fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let minimized = args.iter().any(|a| a == "--minimized");
+    if let Some(result) = crate::screen::elevated(&args) {
+        return result;
+    }
     // A second start only brings the running editor to the front.
     if pipe::request("ui.show", json!({})).is_ok() {
         return Ok(());
     }
     let store = Store { dir: data_dir()? };
+    let first_start = !store.dir.join("config.toml").exists();
     let (config, problem) = store.load_or_default();
     let hidden = minimized || config.application.start_minimized;
     let shared = Shared::new(store, config);
@@ -77,6 +81,9 @@ pub fn run() -> Result<()> {
         textures: TextureStore::default(),
         next_frame: None,
     };
+    if first_start {
+        app.editor.offer_own_screen();
+    }
     let result = events.run_app(&mut app);
     shared.quit.store(true, Ordering::Release);
     drop(app);

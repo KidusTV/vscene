@@ -24,6 +24,7 @@ use crate::capture::{Capture, Subject};
 use crate::desktop::{self, MonitorInfo, WindowInfo};
 use crate::gpu::{Gpu, Mode, Quad, Target, Texture};
 use crate::output::OutputWindow;
+use crate::own_screen::{self, OwnScreen};
 use crate::shared::{lock, DisplayStatus, EngineRequest, Image, Shared};
 use crate::text::{Style, TextRenderer};
 
@@ -183,6 +184,7 @@ struct Engine<'a> {
     monitors: Vec<MonitorInfo>,
     windows: Vec<WindowInfo>,
     privacy: bool,
+    own_screen: OwnScreen,
 }
 
 fn run(shared: &Shared) -> Result<()> {
@@ -196,6 +198,7 @@ fn run(shared: &Shared) -> Result<()> {
         monitors: Vec::new(),
         windows: Vec::new(),
         privacy: false,
+        own_screen: OwnScreen::new(&shared.store.dir),
         gpu: gpu.clone(),
     };
     {
@@ -233,6 +236,7 @@ fn run(shared: &Shared) -> Result<()> {
             e.screens.values_mut().for_each(|s| s.dirty = true);
         }
         e.update_sources(now)?;
+        e.update_own_screen(now);
         e.update_outputs(now);
         e.render(now)?;
         e.answer_requests();
@@ -243,6 +247,9 @@ fn run(shared: &Shared) -> Result<()> {
         let idle = now + Duration::from_millis(100);
         timer.wait(e.screens.values().map(|s| s.due).min().unwrap_or(idle).min(idle));
     }
+    // Not after an error: the engine starts again then, and a stream should survive that.
+    e.screens.clear();
+    e.own_screen.update(None, &e.monitors, Instant::now());
     Ok(())
 }
 
@@ -359,6 +366,16 @@ impl Engine<'_> {
         Ok(())
     }
 
+    fn update_own_screen(&mut self, now: Instant) {
+        let user = self.screens.values().find(|s| s.config.output == own_screen::OUTPUT);
+        let wanted = user.map(|s| (s.config.width, s.config.height));
+        if self.own_screen.update(wanted, &self.monitors, now) {
+            self.monitors = desktop::monitors();
+            self.screens.values_mut().for_each(|s| s.next_output_check = now);
+        }
+        self.own_screen.guard_mouse(&self.monitors);
+    }
+
     fn update_outputs(&mut self, now: Instant) {
         for (id, s) in &mut self.screens {
             if s.window.as_ref().is_some_and(|w| w.close_requested()) {
@@ -391,7 +408,10 @@ impl Engine<'_> {
                 Ok(Output::Monitor(selector)) => match desktop::find_monitor(&self.monitors, &selector) {
                     None => {
                         s.window = None;
-                        Err(anyhow!("waiting for monitor {selector:?}"))
+                        match &self.own_screen.error {
+                            Some(e) if selector == "virtual" => Err(anyhow!("{e}")),
+                            _ => Err(anyhow!("waiting for monitor {selector:?}")),
+                        }
                     }
                     // It would cover the desktop, including the editor, without a way back.
                     Some(m) if m.primary => {
