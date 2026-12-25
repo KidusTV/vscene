@@ -8,6 +8,8 @@ mod canvas;
 mod editor;
 #[cfg(windows)]
 mod painter;
+#[cfg(windows)]
+mod theme;
 
 #[cfg(windows)]
 fn main() {
