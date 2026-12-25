@@ -7,6 +7,7 @@ use egui::{
     pos2, vec2, Align2, Button, Color32, ComboBox, CornerRadius, DragValue, Rect, Response, RichText, ScrollArea,
     Sense, Slider, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, WidgetType,
 };
+use vscene_core::geometry::fit_into;
 use vscene_core::{free_id, parse_color, Align, Config, Crop, Display, Effect, Fit, Layer, Scene, Source};
 use vscene_win::gpu::Texture;
 use vscene_win::shared::{lock, Preview, Status, UiEvent};
@@ -396,9 +397,10 @@ impl Editor {
     }
 
     fn add_menu(&mut self, ui: &mut Ui, scene: &mut Scene, (w, h): (f32, f32)) {
-        // The first picture fills the canvas, later ones start smaller on top.
+        // The first picture is as large as the canvas allows, later ones start smaller on top.
         let picture = if scene.layers.is_empty() { (w, h) } else { (w / 2.0, h / 2.0) };
-        let mut add = |base: &str, source: Source, (lw, lh): (f32, f32)| {
+        let mut add = |base: &str, source: Source, space: (f32, f32)| {
+            let (lw, lh) = natural_size(&source).map_or(space, |s| fit_into(s, space));
             let id = scene.free_layer_id(base);
             let (x, y) = ((w - lw) / 2.0, (h - lh) / 2.0);
             scene.layers.push(Layer::new(id.clone(), source, x.round(), y.round(), lw, lh));
@@ -476,7 +478,24 @@ impl Editor {
                                 ui.close_menu();
                             }
                         }
+                        ui.separator();
+                        for (h, w) in SIZES.into_iter().take(4) {
+                            if ui.button(format!("{w} x {h} (portrait)")).clicked() {
+                                (d.width, d.height) = (w, h);
+                                ui.close_menu();
+                            }
+                        }
+                        ui.separator();
+                        for m in desktop::monitors().into_iter().filter(|m| !m.is_own()) {
+                            if ui.button(format!("Like {}: {} x {}", m.device, m.width, m.height)).clicked() {
+                                (d.width, d.height) = (m.width, m.height);
+                                ui.close_menu();
+                            }
+                        }
                     });
+                    if ui.button("Rotate").on_hover_text("Swap width and height").clicked() {
+                        (d.width, d.height) = (d.height, d.width);
+                    }
                 });
                 ui.end_row();
                 ui.label("Frame rate");
@@ -632,6 +651,11 @@ fn scene_properties(ui: &mut Ui, s: &mut Scene) {
     });
 }
 
+/// Not known for sources without a shape of their own, or if the source is missing.
+fn natural_size(source: &Source) -> Option<(f32, f32)> {
+    desktop::source_size(source).map(|(w, h)| (w as f32, h as f32))
+}
+
 fn layer_properties(ui: &mut Ui, l: &mut Layer, canvas: (u32, u32)) {
     let id = l.id.clone();
     ui.push_id(id, |ui| {
@@ -687,6 +711,18 @@ fn layer_properties(ui: &mut Ui, l: &mut Layer, canvas: (u32, u32)) {
         });
         if ui.button("Fill the whole canvas").clicked() {
             (l.x, l.y, l.width, l.height) = (0.0, 0.0, canvas.0 as f32, canvas.1 as f32);
+        }
+        let picture = matches!(l.source, Source::Window { .. } | Source::Monitor { .. } | Source::Image { .. });
+        if picture
+            && ui.button("Use the shape of the source").on_hover_text("Shows all of it without borders").clicked()
+        {
+            if let Some((sw, sh)) = natural_size(&l.source) {
+                let size = l.crop.map_or((sw, sh), |c| (c.width.min(sw - c.x), c.height.min(sh - c.y)));
+                let size = if size.0 > 0.0 && size.1 > 0.0 { size } else { (sw, sh) };
+                let (w, h) = fit_into(size, (l.width, l.height));
+                (l.x, l.y) = ((l.x + (l.width - w) / 2.0).round(), (l.y + (l.height - h) / 2.0).round());
+                (l.width, l.height, l.fit) = (w, h, Fit::Contain);
+            }
         }
     });
 }

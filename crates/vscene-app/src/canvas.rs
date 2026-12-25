@@ -1,8 +1,8 @@
 //! The live preview with selection, moving, resizing and snapping.
 
 use egui::{pos2, vec2, Color32, CursorIcon, Key, Pos2, Rect, Sense, Stroke, Ui, Vec2};
-use vscene_core::geometry::{corners, hit, resize, snap, snap_targets};
-use vscene_core::{Display, Layer, Scene, Source};
+use vscene_core::geometry::{corners, hit, resize, resize_side, snap, snap_targets};
+use vscene_core::{Display, Fit, Layer, Scene, Source};
 
 use crate::app::PREVIEW;
 use crate::theme::{ACCENT, SECONDARY};
@@ -10,11 +10,28 @@ use crate::theme::{ACCENT, SECONDARY};
 const HANDLE: f32 = 9.0;
 const SNAP: f32 = 7.0;
 
+/// What the user grabbed. Both count clockwise, from the top left corner and from the top side.
+#[derive(Clone, Copy)]
+enum Handle {
+    Corner(usize),
+    Side(usize),
+}
+
+/// All handles with their position on the canvas. Corners come first, so they win on small layers.
+fn handles(l: &Layer) -> impl Iterator<Item = (Handle, (f32, f32))> {
+    let c = corners(l);
+    let middle = move |k: usize| {
+        let (a, b) = (c[k], c[(k + 1) % 4]);
+        ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)
+    };
+    (0..4).map(move |k| (Handle::Corner(k), c[k])).chain((0..4).map(move |k| (Handle::Side(k), middle(k))))
+}
+
 pub struct Drag {
     layer: String,
     start: Pos2,
     original: Layer,
-    corner: Option<usize>,
+    handle: Option<Handle>,
 }
 
 #[derive(Default)]
@@ -40,12 +57,12 @@ impl Canvas {
         painter.rect_stroke(view, 0.0, border, egui::StrokeKind::Outside);
 
         let pointer = response.interact_pointer_pos().or(response.hover_pos());
-        let corner_at = |scene: &Scene, id: &Option<String>, p: Pos2| {
+        let handle_at = |scene: &Scene, id: &Option<String>, p: Pos2| {
             let l = &scene.layers[scene.layer_index(id.as_ref()?)?];
             if l.locked {
                 return None;
             }
-            corners(l).iter().position(|c| to_screen(*c).distance(p) <= HANDLE)
+            handles(l).find(|(_, at)| to_screen(*at).distance(p) <= HANDLE).map(|h| h.0)
         };
         let layer_at = |scene: &Scene, p: Pos2| {
             let p = to_canvas(p);
@@ -56,8 +73,8 @@ impl Canvas {
         let press = ui.input(|i| i.pointer.press_origin());
         if response.drag_started_by(egui::PointerButton::Primary) {
             if let Some(p) = press {
-                let corner = corner_at(scene, selected, p);
-                if corner.is_none() {
+                let handle = handle_at(scene, selected, p);
+                if handle.is_none() {
                     let on_selected = selected
                         .as_ref()
                         .and_then(|id| scene.layer_index(id))
@@ -69,7 +86,7 @@ impl Canvas {
                 }
                 self.drag = selected.as_ref().and_then(|id| scene.layer_index(id)).and_then(|i| {
                     let original = scene.layers[i].clone();
-                    (!original.locked).then(|| Drag { layer: original.id.clone(), start: p, original, corner })
+                    (!original.locked).then(|| Drag { layer: original.id.clone(), start: p, original, handle })
                 });
             }
         } else if response.clicked() {
@@ -95,8 +112,13 @@ impl Canvas {
         }
 
         if let Some(p) = response.hover_pos() {
-            if corner_at(scene, selected, p).is_some() {
-                ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+            let upright = selected.as_ref().and_then(|id| scene.layer_index(id)).map(|i| scene.layers[i].rotation_deg);
+            if let Some(handle) = handle_at(scene, selected, p) {
+                ui.ctx().set_cursor_icon(match handle {
+                    Handle::Side(k) if upright == Some(0.0) && matches!(k, 0 | 2) => CursorIcon::ResizeVertical,
+                    Handle::Side(_) if upright == Some(0.0) => CursorIcon::ResizeHorizontal,
+                    _ => CursorIcon::Crosshair,
+                });
             } else if layer_at(scene, p).is_some() {
                 ui.ctx().set_cursor_icon(CursorIcon::Move);
             }
@@ -119,8 +141,9 @@ impl Canvas {
                 painter.line_segment([c[k], c[(k + 1) % 4]], Stroke::new(1.5_f32, color));
             }
             if !l.locked {
-                for p in c {
-                    let r = Rect::from_center_size(p, Vec2::splat(HANDLE));
+                for (handle, at) in handles(l) {
+                    let size = if matches!(handle, Handle::Corner(_)) { HANDLE } else { HANDLE - 2.0 };
+                    let r = Rect::from_center_size(to_screen(at), Vec2::splat(size));
                     painter.rect_filled(r, 2.0, Color32::WHITE);
                     painter.rect_stroke(r, 2.0, Stroke::new(1.5_f32, color), egui::StrokeKind::Inside);
                 }
@@ -173,7 +196,7 @@ fn apply_drag(
     let (xs, ys) = snap_targets(&scene.layers, i, canvas.0, canvas.1);
     let upright = o.rotation_deg == 0.0;
     let mut guides = (None, None);
-    match drag.corner {
+    match drag.handle {
         None => {
             l.x += delta.x;
             l.y += delta.y;
@@ -189,23 +212,34 @@ fn apply_drag(
             }
             (l.x, l.y) = (l.x.round(), l.y.round());
         }
-        Some(corner) => {
+        Some(handle) => {
             let (mut dx, mut dy) = (delta.x, delta.y);
-            // Pictures keep their shape unless Shift is held, plain areas the other way round.
+            // At a corner, pictures keep their shape unless Shift is held, plain areas the other way
+            // round. A side always changes the shape.
             let picture = matches!(o.source, Source::Window { .. } | Source::Monitor { .. } | Source::Image { .. });
-            let keep = picture != shift;
+            let (keep, corner, horizontal, vertical) = match handle {
+                Handle::Corner(k) => (picture != shift, k, true, true),
+                Handle::Side(k) => (false, k, matches!(k, 1 | 3), matches!(k, 0 | 2)),
+            };
             if upright && threshold > 0.0 && !keep {
                 let (cx, cy) = corners(o)[corner];
-                if let Some((d, t)) = snap(&[cx + dx], &xs, threshold) {
+                if let Some((d, t)) = snap(&[cx + dx], &xs, threshold).filter(|_| horizontal) {
                     dx += d;
                     guides.0 = Some(t);
                 }
-                if let Some((d, t)) = snap(&[cy + dy], &ys, threshold) {
+                if let Some((d, t)) = snap(&[cy + dy], &ys, threshold).filter(|_| vertical) {
                     dy += d;
                     guides.1 = Some(t);
                 }
             }
-            resize(&mut l, corner, dx, dy, keep);
+            match handle {
+                Handle::Corner(k) => resize(&mut l, k, dx, dy, keep),
+                Handle::Side(k) => resize_side(&mut l, k, dx, dy),
+            }
+            if picture && !keep && l.fit == Fit::Contain {
+                // Otherwise the new shape would only add empty space around the picture.
+                l.fit = Fit::Cover;
+            }
         }
     }
     scene.layers[i] = l;
