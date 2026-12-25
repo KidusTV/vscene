@@ -150,6 +150,28 @@ fn bytes<T>(v: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), size_of_val(v)) }
 }
 
+/// Uses floats, because small steps towards a color would get stuck when rounded to 8 bits.
+fn glow_target(gpu: &Gpu) -> Result<Target> {
+    let (width, height) = GLOW_SIZE;
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_R16G16B16A16_FLOAT,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
+        ..Default::default()
+    };
+    let (mut raw, mut srv) = (None, None);
+    unsafe { gpu.device.CreateTexture2D(&desc, None, Some(&mut raw))? };
+    let raw: ID3D11Texture2D = raw.context("glow texture")?;
+    unsafe { gpu.device.CreateShaderResourceView(&raw, None, Some(&mut srv))? };
+    let rtv = gpu.rtv(&raw)?;
+    Ok(Target { texture: Texture { raw, srv: srv.context("glow view")?, width, height }, rtv })
+}
+
 impl Painter {
     pub fn new(gpu: Arc<Gpu>, hwnd: HWND) -> Result<Self> {
         let vs_code = compile(SHADER, "vs", "vs_5_0")?;
@@ -209,7 +231,7 @@ impl Painter {
         let full_code = compile(SHADER, "vs_full", "vs_5_0")?;
         let mut vs_full = None;
         unsafe { d.CreateVertexShader(&full_code, None, Some(&mut vs_full))? };
-        let glow = gpu.target(GLOW_SIZE.0, GLOW_SIZE.1)?;
+        let glow = glow_target(&gpu)?;
         unsafe { gpu.context().ClearRenderTargetView(&glow.rtv, &[0.05, 0.05, 0.07, 1.0]) };
         Ok(Self {
             gpu,
@@ -437,9 +459,11 @@ mod tests {
         for _ in 0..90 {
             painter.follow(&gpu.context(), &live).unwrap();
         }
-        let near = |pixel: &[u8]| pixel.iter().zip([51u8, 102, 204]).all(|(a, b)| a.abs_diff(b) <= 6);
+        let near = |pixel: &[u8]| pixel.iter().zip([51u8, 102, 204]).all(|(a, b)| a.abs_diff(b) <= 2);
         // Reading waits for the GPU, so the time covers the drawing as well.
-        let glow = gpu.read(&painter.glow.texture).unwrap();
+        let copy = gpu.target(GLOW_SIZE.0, GLOW_SIZE.1).unwrap();
+        painter.cover(&gpu.context(), &copy, &painter.glow.texture, &painter.ps_copy);
+        let glow = gpu.read(&copy.texture).unwrap();
         println!("light and scene picture: {:.3} ms per frame", start.elapsed().as_secs_f64() * 1000.0 / 90.0);
         assert!(glow.chunks(4).all(near), "{:?}", &glow[..4]);
         let thumb = &painter.thumbs[&id].texture;
