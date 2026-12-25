@@ -2,9 +2,10 @@
 
 use anyhow::Context;
 use serde::Serialize;
+use vscene_core::Source;
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -117,6 +118,40 @@ pub fn windows() -> Vec<WindowInfo> {
             })
         })
         .collect()
+}
+
+/// Size of a window as a capture sees it. For a minimised window, the size it returns to.
+pub fn window_size(window: &WindowInfo) -> Option<(u32, u32)> {
+    let hwnd = HWND(window.hwnd as *mut _);
+    let mut r = RECT::default();
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            GetWindowPlacement(hwnd, &mut p).ok()?;
+            r = p.rcNormalPosition;
+        } else {
+            let size = size_of::<RECT>() as u32;
+            DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size)
+                .or_else(|_| GetWindowRect(hwnd, &mut r))
+                .ok()?;
+        }
+    }
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    (w > 0 && h > 0).then_some((w as u32, h as u32))
+}
+
+/// The current size of a picture source, if it has one and is available.
+pub fn source_size(source: &Source) -> Option<(u32, u32)> {
+    match source {
+        Source::Window { window_selector, process, .. } => {
+            window_size(find_window(&windows(), window_selector, process)?)
+        }
+        Source::Monitor { monitor_selector, .. } => {
+            find_monitor(&monitors(), monitor_selector).map(|m| (m.width, m.height))
+        }
+        Source::Image { path } => image::image_dimensions(path).ok(),
+        _ => None,
+    }
 }
 
 /// Prefers an exact title over a title that merely contains the selector.

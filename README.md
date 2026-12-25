@@ -66,6 +66,7 @@ Without a running output, closing the editor quits vscene.
 | Input in the editor | Effect |
 | --- | --- |
 | Drag with <kbd>Alt</kbd> | No snapping |
+| Drag the middle of a side | Change only the width or height; pictures are cut off, not distorted |
 | Drag a corner with <kbd>Shift</kbd> | Switch between free and fixed aspect ratio |
 | Arrow keys, with <kbd>Shift</kbd> | Move by 1 pixel, by 10 pixels |
 | Drag in the *Layers* list, or **Move up** and **Move down** | Change which layer covers which |

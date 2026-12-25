@@ -90,6 +90,21 @@ pub fn resize(l: &mut Layer, corner: usize, dx: f32, dy: f32, keep_aspect: bool)
     l.y += anchor.1 - moved.1;
 }
 
+/// Resizes by dragging one side: 0 is the top, then clockwise. The opposite side stays where it is.
+pub fn resize_side(l: &mut Layer, side: usize, dx: f32, dy: f32) {
+    let (lx, ly) = rotate(dx, dy, -l.rotation_deg);
+    let (lx, ly) = if matches!(side, 0 | 2) { (0.0, ly) } else { (lx, 0.0) };
+    let (dx, dy) = rotate(lx, ly, l.rotation_deg);
+    // The corner with the same number lies on that side.
+    resize(l, side, dx, dy, false);
+}
+
+/// The largest size with the shape of `source` that fits into `space`.
+pub fn fit_into(source: (f32, f32), space: (f32, f32)) -> (f32, f32) {
+    let k = (space.0 / source.0).min(space.1 / source.1);
+    ((source.0 * k).round().max(1.0), (source.1 * k).round().max(1.0))
+}
+
 /// Best offset that aligns one of `edges` with one of `targets`, and the target that was hit.
 pub fn snap(edges: &[f32], targets: &[f32], threshold: f32) -> Option<(f32, f32)> {
     edges
@@ -116,6 +131,28 @@ pub fn snap_targets(layers: &[Layer], skip: usize, w: f32, h: f32) -> (Vec<f32>,
 mod tests {
     use super::*;
     use crate::Source;
+
+    #[test]
+    fn keeps_the_shape_of_the_source() {
+        assert_eq!(fit_into((1080.0, 1920.0), (1920.0, 1080.0)), (608.0, 1080.0));
+        assert_eq!(fit_into((1920.0, 1080.0), (1920.0, 1080.0)), (1920.0, 1080.0));
+        assert_eq!(fit_into((100.0, 100.0), (960.0, 540.0)), (540.0, 540.0));
+    }
+
+    #[test]
+    fn a_side_changes_only_one_dimension() {
+        let sides = [(0, (10.0, 15.0, 100.0, 55.0)), (1, (10.0, 20.0, 107.0, 50.0))];
+        for (side, want) in sides.into_iter().chain([(2, (10.0, 20.0, 100.0, 45.0)), (3, (17.0, 20.0, 93.0, 50.0))]) {
+            let mut l = layer(10.0, 20.0, 100.0, 50.0);
+            resize_side(&mut l, side, 7.0, -5.0);
+            assert_eq!((l.x, l.y, l.width, l.height), want, "side {side}");
+        }
+        // Rotated by a quarter turn, the top points to the right.
+        let mut l = layer(0.0, 0.0, 100.0, 50.0);
+        l.rotation_deg = 90.0;
+        resize_side(&mut l, 0, 10.0, 0.0);
+        assert!((l.width - 100.0).abs() < 0.01 && (l.height - 60.0).abs() < 0.01, "{l:?}");
+    }
 
     fn layer(x: f32, y: f32, w: f32, h: f32) -> Layer {
         Layer::new("l".into(), Source::Color { color: "#000000".into() }, x, y, w, h)

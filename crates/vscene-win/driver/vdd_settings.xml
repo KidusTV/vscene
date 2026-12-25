@@ -24,6 +24,7 @@
         <resolution><width>3840</width><height>2160</height><refresh_rate>60</refresh_rate></resolution>
         <resolution><width>720</width><height>1280</height><refresh_rate>60</refresh_rate></resolution>
         <resolution><width>1080</width><height>1920</height><refresh_rate>60</refresh_rate></resolution>
+        <resolution><width>900</width><height>1600</height><refresh_rate>60</refresh_rate></resolution>
         <resolution><width>1440</width><height>2560</height><refresh_rate>60</refresh_rate></resolution>
     </resolutions>
     <logging><logging>false</logging><debuglogging>false</debuglogging></logging>
