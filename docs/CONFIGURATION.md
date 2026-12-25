@@ -31,7 +31,8 @@ Hotkeys consist of `Ctrl`, `Alt`, `Shift` or `Win` and a letter, a digit or `F1`
 | `active_scene` | first scene | Id of the scene that is shown |
 
 A monitor is selected by `primary` (only as a source), `virtual`, its device such as `DISPLAY2`, its id
-from `vscene sources --json`, or part of its name.
+from `vscene sources --json`, or part of its name. As output, `monitor:virtual` is vscene's own screen, which
+is switched on while a display uses it. Without it, the first other virtual monitor is used.
 
 ## `[scenes.<id>]`
 

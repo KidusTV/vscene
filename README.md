@@ -7,8 +7,8 @@
 ![Rust](https://img.shields.io/badge/Rust-stable-B7410E)
 
 vscene is a small scene compositor for Windows 10 and 11, written in Rust. You arrange sources on a
-canvas, and vscene shows the result in a window or full screen on a second or virtual monitor. From
-there you can share it with Discord or any other program that captures windows or screens.
+canvas, and vscene shows the result on a screen of its own, in a window or on a second monitor. From there
+you can share it with Discord or any other program that captures windows or screens.
 
 ![The vscene editor with a game, a pixelated area and a chat](docs/editor.png)
 
@@ -57,7 +57,7 @@ Windows SmartScreen may show a warning on the first start.
 
 1. Click **+ Add** next to *Layers* and choose a window or monitor.
 2. Drag the layer to move it, or drag a corner to resize it.
-3. Choose an **Output** at the top: *Window*, or *Full screen on* a second monitor.
+3. Choose an **Output** at the top: *Own screen*, *Window*, or *Full screen on* a second monitor.
 
 If you close the editor while an output is running, vscene asks whether to keep the output running.
 To get the editor back, start vscene again or double-click its icon next to the clock.
@@ -73,26 +73,35 @@ Without a running output, closing the editor quits vscene.
 
 ## Sharing in Discord
 
+### As vscene's own screen
+
+This is the best choice if viewers should also hear sound. On the first start, vscene offers to set up a
+screen of its own. You can also do that later by choosing **Own screen** as output. Windows asks for
+permission and whether to trust the driver; this is only needed once.
+
+In Discord, share the new entry under *Screens* and turn on sound. Viewers then hear everything your
+computer plays, not only the programs in the scene.
+
+- The screen only exists while vscene uses it as output. It disappears when you quit vscene.
+- It has the size of the vscene display. For an unusual size, vscene asks for permission once more.
+- The mouse cannot get lost in it, because vscene puts it back.
+- To remove it completely, choose **vscene > Remove vscene's screen**.
+
+The screen is provided by the open-source
+[Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), which is part of vscene.
+
 ### As a window
 
-Set the output to **Window** and pick *vscene Output - vscene* under *Applications* in Discord.
+Set the output to **Window** and pick *vscene Output - vscene* under *Applications* in Discord. Discord
+shares no sound this way, because vscene does not play any.
 
 The picture is shared at the size of the window. **Double-click** the output window to make it full
 screen, then switch back to your other programs. You can also minimize it: vscene keeps the picture
 running, and a click on the taskbar button brings the window back.
 
-### As a monitor
+### On a second monitor
 
-To get an entry under *Screens*, vscene needs a monitor it can fill. That can be a second physical
-monitor or a virtual one. vscene does not include a display driver of its own, but works with existing
-ones such as the open-source [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver):
-
-```powershell
-winget install -e --id VirtualDrivers.Virtual-Display-Driver
-```
-
-After you have set it up, choose **Full screen on ... (virtual)** as output, and share that screen in
-Discord.
+Choose **Full screen on ...** as output, and share that screen in Discord.
 
 > [!NOTE]
 > The primary monitor is not offered as output, because vscene would cover your whole desktop.
@@ -157,8 +166,7 @@ All settings are described in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Limitations
 
-- **No audio.** vscene only handles the picture. Share sound through Discord itself.
-- **No own virtual monitor.** See [Sharing in Discord](#as-a-monitor).
+- **No audio of its own.** Sound comes from Discord, see [Sharing in Discord](#as-vscenes-own-screen).
 - **No HDR.** Output is 8-bit SDR.
 - **Protected content** such as many streaming services stays black. Windows enforces this.
 - **Quality after sharing** depends on Discord, which compresses the picture itself.
@@ -227,11 +235,12 @@ current code is a simplified version of it.
 - [x] Direct3D 11 compositor with scenes, layers and privacy effects
 - [x] Window and monitor capture
 - [x] Editor, tray icon, hotkeys, profiles and command line
+- [x] Own screen that exists only while it is used
 - [ ] Audio capture and mixing per application
-- [ ] Own virtual display driver (needs Microsoft driver signing)
 - [ ] Installer and signed programs
 - [ ] HDR and 10-bit color
 
 ## License
 
-No license has been chosen yet.
+No license has been chosen yet. The bundled Virtual Display Driver is under the
+[MIT license](crates/vscene-win/driver/LICENSE).

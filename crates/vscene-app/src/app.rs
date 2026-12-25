@@ -53,8 +53,12 @@ pub fn run() -> Result<()> {
         return Ok(());
     }
     let store = Store { dir: data_dir()? };
-    let first_start = !store.dir.join("config.toml").exists();
+    let first_start = !store.config_path().exists();
     let (config, problem) = store.load_or_default();
+    if first_start {
+        // Otherwise the next start would count as the first one, too, if nothing is changed now.
+        let _ = vscene_core::store::save(&store.config_path(), &config);
+    }
     let hidden = minimized || config.application.start_minimized;
     let shared = Shared::new(store, config);
 
