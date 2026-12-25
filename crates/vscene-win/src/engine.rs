@@ -24,7 +24,7 @@ use crate::capture::{Capture, Subject};
 use crate::desktop::{self, MonitorInfo, WindowInfo};
 use crate::gpu::{Gpu, Mode, Quad, Target, Texture};
 use crate::output::OutputWindow;
-use crate::shared::{lock, DisplayStatus, EngineRequest, Image, Shared, UiEvent};
+use crate::shared::{lock, DisplayStatus, EngineRequest, Image, Shared};
 use crate::text::{Style, TextRenderer};
 
 pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
@@ -494,7 +494,6 @@ impl Engine<'_> {
         status.layers = layers;
         status.error = hotkey_errors.first().cloned();
         drop(status);
-        self.shared.emit(UiEvent::Changed);
     }
 }
 

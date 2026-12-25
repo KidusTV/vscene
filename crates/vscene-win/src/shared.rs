@@ -48,7 +48,6 @@ pub enum EngineRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiEvent {
     Show,
-    Changed,
     Quit,
 }
 
@@ -139,7 +138,6 @@ impl Shared {
         if *current != new {
             *current = new;
             self.revision.fetch_add(1, Ordering::AcqRel);
-            self.emit(UiEvent::Changed);
         }
     }
 
@@ -204,7 +202,6 @@ impl Shared {
 
     pub fn set_privacy(&self, on: bool) {
         self.privacy.store(on, Ordering::Relaxed);
-        self.emit(UiEvent::Changed);
     }
 
     /// Reads back the current picture of a display.

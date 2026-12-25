@@ -10,6 +10,12 @@ use vscene_core::store::Store;
 use vscene_core::Config;
 use vscene_win::{engine, pipe, Shared};
 
+fn wine() -> bool {
+    use vscene_win::windows::core::{s, w};
+    use vscene_win::windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    unsafe { GetModuleHandleW(w!("ntdll.dll")).is_ok_and(|m| GetProcAddress(m, s!("wine_get_version")).is_some()) }
+}
+
 struct Running {
     shared: Arc<Shared>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -118,9 +124,20 @@ fn composes_layers() {
 #[test]
 fn draws_text() {
     let e = Running::start("text");
-    let text = json!({ "source": "text", "text": "██████████", "size": 60, "color": "#FFFF00" });
+    let text = json!({ "source": "text", "text": "HHHH", "font": "Tahoma", "size": 90, "color": "#FFFF00" });
     e.run("layer.add", area("t", text, [0, 0, 320, 200]));
-    e.expect(160, 100, [255, 255, 0]);
+    let end = Instant::now() + Duration::from_secs(15);
+    loop {
+        // Independent of the exact font: a good part of the canvas must be covered by letters.
+        let image = e.shared.snapshot("main");
+        let yellow =
+            image.map_or(0, |i| i.rgba.as_chunks::<4>().0.iter().filter(|p| **p == [255, 255, 0, 255]).count());
+        if (1000..32_000).contains(&yellow) {
+            break;
+        }
+        assert!(Instant::now() < end, "{yellow} yellow pixels");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -145,7 +162,10 @@ fn opens_output_window() {
 fn answers_on_the_pipe() {
     let e = Running::start("pipe");
     pipe::serve(e.shared.clone()).unwrap();
-    assert!(pipe::serve(e.shared.clone()).is_err(), "a second instance must not take over the pipe");
+    if !wine() {
+        // Wine ignores FILE_FLAG_FIRST_PIPE_INSTANCE.
+        assert!(pipe::serve(e.shared.clone()).is_err(), "a second instance must not take over the pipe");
+    }
     for i in 0..20 {
         let r = pipe::request("scene.create", json!({ "name": format!("S{i}") })).unwrap();
         assert_eq!(r["scene_id"], format!("s{i}"));

@@ -35,7 +35,7 @@ pub fn message_box(text: &str) {
 }
 
 fn data_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("VSCENE_DATA_DIR") {
+    if let Some(dir) = std::env::var_os("VSCENE_DATA_DIR").filter(|d| !d.is_empty()) {
         return Ok(dir.into());
     }
     Ok(PathBuf::from(std::env::var_os("APPDATA").context("%APPDATA% is not set")?).join("vscene"))
@@ -248,7 +248,6 @@ impl ApplicationHandler<UiEvent> for App {
                     message_box(&format!("Opening the editor failed: {e:#}"));
                 }
             }
-            UiEvent::Changed => {}
             UiEvent::Quit => event_loop.exit(),
         }
     }
