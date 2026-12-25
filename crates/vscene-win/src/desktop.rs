@@ -1,5 +1,6 @@
 //! Lists windows and monitors and resolves the selectors stored in scenes.
 
+use anyhow::Context;
 use serde::Serialize;
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE};
@@ -118,6 +119,13 @@ pub fn find_window<'a>(windows: &'a [WindowInfo], title: &str, process: &str) ->
         (process.is_empty() || w.process.to_lowercase() == process) && w.title.to_lowercase().contains(&title)
     };
     windows.iter().filter(matches).find(|w| w.title.to_lowercase() == title).or_else(|| windows.iter().find(matches))
+}
+
+/// Hides a window of this process from every capture, or shows it again. It stays visible on the
+/// screen itself.
+pub fn set_hidden_from_capture(hwnd: HWND, hidden: bool) -> anyhow::Result<()> {
+    let affinity = if hidden { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    unsafe { SetWindowDisplayAffinity(hwnd, affinity) }.context("changing the capture visibility of the editor")
 }
 
 fn display_device(name: PCWSTR, index: u32, flags: u32) -> Option<DISPLAY_DEVICEW> {

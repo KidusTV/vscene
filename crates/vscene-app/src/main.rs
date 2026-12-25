@@ -5,6 +5,8 @@ mod app;
 #[cfg(windows)]
 mod canvas;
 #[cfg(windows)]
+mod close;
+#[cfg(windows)]
 mod editor;
 #[cfg(windows)]
 mod painter;

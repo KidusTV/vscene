@@ -162,6 +162,8 @@ impl Editor {
                 let a = &mut config.application;
                 ui.checkbox(&mut a.restore_after_boot, "Start when I sign in");
                 ui.checkbox(&mut a.start_minimized, "Start in the tray");
+                ui.checkbox(&mut a.hide_editor_from_capture, "Hide this editor from streams and screenshots");
+                crate::close::setting(ui, a);
                 ui.horizontal(|ui| {
                     ui.label("Pause hotkey");
                     text_field(ui, "privacy", &mut config.hotkeys.privacy, "none");

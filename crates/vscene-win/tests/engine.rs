@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use vscene_core::store::Store;
 use vscene_core::Config;
-use vscene_win::{engine, pipe, Shared};
+use vscene_win::{desktop, engine, pipe, Shared};
 
 fn wine() -> bool {
     use vscene_win::windows::core::{s, w};
@@ -172,6 +172,115 @@ fn answers_on_the_pipe() {
     }
     assert!(pipe::request("nope", json!({})).unwrap_err().to_string().contains("unknown command"));
     assert_eq!(e.shared.config().scenes.len(), 21);
+}
+
+/// A window that is hidden from captures must not show up when its monitor is captured.
+#[test]
+fn hides_a_window_from_monitor_capture() {
+    use vscene_win::windows::core::w;
+    use vscene_win::windows::Graphics::Capture::GraphicsCaptureSession;
+    use vscene_win::windows::Win32::UI::WindowsAndMessaging::*;
+    if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
+        eprintln!("SKIPPED: Windows Graphics Capture is not supported here");
+        return;
+    }
+    let subject = Running::start("hidden-subject");
+    subject.run("scene.update", json!({ "id": "default", "background": "#FF00FF" }));
+    subject.run("display.configure", json!({ "id": "main", "name": "capture me", "output": "window" }));
+
+    let viewer = Running::start("hidden-viewer");
+    let monitor = json!({ "source": "monitor", "monitor_selector": "primary", "cursor": false });
+    viewer.run("layer.add", area("m", monitor, [0, 0, 320, 200]));
+    let wait_for = |visible: bool| {
+        let end = Instant::now() + Duration::from_secs(15);
+        loop {
+            let pixels = viewer.shared.snapshot("main").map_or(0, |i| {
+                i.rgba.as_chunks::<4>().0.iter().filter(|p| p[0] > 240 && p[1] < 15 && p[2] > 240).count()
+            });
+            if (pixels > 100) == visible {
+                return;
+            }
+            assert!(Instant::now() < end, "expected visible = {visible}, got {pixels} pixels");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let end = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        match unsafe { FindWindowW(None, w!("capture me - vscene")) } {
+            Ok(h) => break h,
+            Err(e) => assert!(Instant::now() < end, "{e}"),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }.unwrap();
+    wait_for(true);
+    desktop::set_hidden_from_capture(hwnd, true).unwrap();
+    wait_for(false);
+    desktop::set_hidden_from_capture(hwnd, false).unwrap();
+    wait_for(true);
+}
+
+/// Minimising the output must not freeze the picture that other programs capture.
+#[test]
+fn minimized_output_keeps_running() {
+    use vscene_win::capture::{Capture, Subject};
+    use vscene_win::gpu::Gpu;
+    use vscene_win::windows::core::w;
+    use vscene_win::windows::Graphics::Capture::GraphicsCaptureSession;
+    use vscene_win::windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
+    use vscene_win::windows::Win32::UI::WindowsAndMessaging::*;
+    let e = Running::start("minimize");
+    e.run("display.configure", json!({ "id": "main", "name": "minimize me", "output": "window" }));
+    let until = |what: &str, check: &mut dyn FnMut() -> bool| {
+        let end = Instant::now() + Duration::from_secs(15);
+        while !check() {
+            assert!(Instant::now() < end, "timeout: {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let find = || unsafe { FindWindowW(None, w!("minimize me - vscene")) };
+    until("window opens", &mut || find().is_ok());
+    let hwnd = find().unwrap();
+    let rect = || {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(hwnd, &mut r) }.unwrap();
+        r
+    };
+    let right_edge = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+    let parked = || rect().left >= right_edge && !unsafe { IsIconic(hwnd) }.as_bool();
+    let home = rect();
+
+    // Once with the minimise button, once by another program such as "Show desktop".
+    for minimize in [
+        &(|| unsafe { PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0)) }.unwrap())
+            as &dyn Fn(),
+        &|| {
+            let _ = unsafe { ShowWindowAsync(hwnd, SW_SHOWMINNOACTIVE) };
+        },
+    ] {
+        minimize();
+        until("window is parked", &mut || parked());
+        if GraphicsCaptureSession::IsSupported().unwrap_or(false) {
+            let gpu = Gpu::new().unwrap();
+            let mut capture = Capture::start(&gpu, Subject::Window(hwnd.0 as isize), false).unwrap();
+            for (color, rgb) in [("#C81E5A", [200, 30, 90]), ("#1EC85A", [30, 200, 90])] {
+                e.run("scene.update", json!({ "id": "default", "background": color }));
+                until("captured picture changes", &mut || {
+                    capture.update(&gpu).unwrap();
+                    capture.texture.as_ref().is_some_and(|t| {
+                        let i = (t.height / 2 * t.width + t.width / 2) as usize * 4;
+                        gpu.read(t).unwrap()[i..i + 3] == rgb
+                    })
+                });
+            }
+        } else {
+            eprintln!("SKIPPED: capturing the parked window");
+        }
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0));
+        }
+        until("window returns", &mut || rect() == home);
+    }
 }
 
 /// Captures a real window through Windows Graphics Capture. Skipped where Windows has none (Wine).

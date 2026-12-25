@@ -29,6 +29,19 @@ pub struct Application {
     pub start_minimized: bool,
     /// Start vscene when the user signs in.
     pub restore_after_boot: bool,
+    /// Keep the editor out of streams, recordings and screenshots.
+    pub hide_editor_from_capture: bool,
+    /// What closing the editor does while an output is running.
+    pub when_closed: CloseAction,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseAction {
+    #[default]
+    Ask,
+    Background,
+    Quit,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

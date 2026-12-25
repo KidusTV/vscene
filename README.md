@@ -31,7 +31,7 @@ there you can share it with Discord or any other program that captures windows o
 | --- | --- |
 | **Sources** | Windows, monitors, images, text with live placeholders, color areas |
 | **Layout** | Move, resize, rotate, crop, opacity, layer order, snapping to edges and centers |
-| **Privacy** | Black out, pixelate or blur any area; a hotkey pauses all outputs |
+| **Privacy** | Black out, pixelate or blur any area; a hotkey pauses all outputs; the editor can hide itself from streams |
 | **Scenes** | Several scenes per display, switched by click, global hotkey or command line |
 | **Displays** | Up to 8 independent canvases, each with its own size, frame rate and output |
 | **Profiles** | Save and load complete setups as TOML files |
@@ -59,7 +59,9 @@ Windows SmartScreen may show a warning on the first start.
 2. Drag the layer to move it, or drag a corner to resize it.
 3. Choose an **Output** at the top: *Window*, or *Full screen on* a second monitor.
 
-Closing the editor does not stop vscene. It keeps running in the tray, where you can reopen or quit it.
+If you close the editor while an output is running, vscene asks whether to keep the output running.
+To get the editor back, start vscene again or double-click its icon next to the clock.
+Without a running output, closing the editor quits vscene.
 
 | Input in the editor | Effect |
 | --- | --- |
@@ -76,7 +78,8 @@ Closing the editor does not stop vscene. It keeps running in the tray, where you
 Set the output to **Window** and pick *vscene Output - vscene* under *Applications* in Discord.
 
 The picture is shared at the size of the window. **Double-click** the output window to make it full
-screen, then switch back to your other programs. Do not minimize it.
+screen, then switch back to your other programs. You can also minimize it: vscene keeps the picture
+running, and a click on the taskbar button brings the window back.
 
 ### As a monitor
 
@@ -93,6 +96,12 @@ Discord.
 
 > [!NOTE]
 > The primary monitor is not offered as output, because vscene would cover your whole desktop.
+
+### Hiding vscene itself
+
+If you share a whole screen, turn on **vscene > Hide this editor from streams and screenshots**. You still
+see the editor, but viewers see what is behind it. The output window stays visible to them, because it is
+what you share. File dialogs and the tray menu are not hidden.
 
 ## Command line
 

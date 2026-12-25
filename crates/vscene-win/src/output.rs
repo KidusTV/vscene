@@ -1,5 +1,8 @@
 //! Win32 windows that show a rendered display. They live on the engine thread.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use anyhow::{Context, Result};
 use vscene_core::geometry::Rect;
 use windows::core::{w, Interface, HSTRING};
@@ -29,6 +32,60 @@ pub struct OutputWindow {
 const CLOSE_REQUESTED: isize = 1;
 /// Bit in the window's user data: the content was invalidated.
 const REPAINT: isize = 2;
+/// Posted by the window to itself after Windows minimised it.
+const WM_PARK: u32 = WM_APP + 1;
+
+thread_local! {
+    /// Windows that are out of the way, and where they belong.
+    static PARKED: RefCell<HashMap<isize, RECT>> = RefCell::default();
+}
+
+/// Stands in for minimising. Windows stops delivering pictures of a minimised window, which would
+/// freeze a stream, so the window moves next to the screens instead and keeps its size.
+unsafe fn park(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        let covers_monitor = WINDOW_EX_STYLE(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32).contains(WS_EX_TOOLWINDOW);
+        let mut r = RECT::default();
+        if covers_monitor
+            || PARKED.with_borrow(|p| p.contains_key(&(hwnd.0 as isize)))
+            || GetWindowRect(hwnd, &mut r).is_err()
+        {
+            return;
+        }
+        let was_active = GetForegroundWindow() == hwnd;
+        let x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 100;
+        let flags = SWP_NOSIZE | SWP_NOACTIVATE;
+        if SetWindowPos(hwnd, Some(HWND_BOTTOM), x, r.top, 0, 0, flags).is_err() {
+            return;
+        }
+        PARKED.with_borrow_mut(|p| p.insert(hwnd.0 as isize, r));
+        if was_active {
+            // As with minimising, the window below becomes active. It must not stay this one,
+            // or a click on the taskbar button would not activate it again.
+            let mut next = GetTopWindow(None);
+            while let Ok(h) = next {
+                if h != hwnd && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && GetWindowTextLengthW(h) > 0 {
+                    let _ = SetForegroundWindow(h);
+                    break;
+                }
+                next = GetWindow(h, GW_HWNDNEXT);
+            }
+        }
+    }
+}
+
+unsafe fn unpark(hwnd: HWND) {
+    let Some(mut r) = PARKED.with_borrow_mut(|p| p.remove(&(hwnd.0 as isize))) else { return };
+    unsafe {
+        if MonitorFromRect(&r, MONITOR_DEFAULTTONULL).is_invalid() {
+            (r.left, r.top) = (80, 80); // its monitor is gone
+        }
+        let _ = SetWindowPos(hwnd, Some(HWND_TOP), r.left, r.top, 0, 0, SWP_NOSIZE);
+    }
+}
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -45,6 +102,28 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 set(REPAINT);
                 let _ = ValidateRect(Some(hwnd), None);
                 LRESULT(0)
+            }
+            WM_SYSCOMMAND if wp.0 as u32 & 0xFFF0 == SC_MINIMIZE => {
+                park(hwnd);
+                LRESULT(0)
+            }
+            // Minimised without asking, for example by "Show desktop".
+            WM_SIZE if wp.0 as u32 == SIZE_MINIMIZED => {
+                let _ = PostMessageW(Some(hwnd), WM_PARK, WPARAM(0), LPARAM(0));
+                LRESULT(0)
+            }
+            WM_PARK => {
+                park(hwnd);
+                LRESULT(0)
+            }
+            // Clicked in the taskbar or chosen with Alt+Tab.
+            WM_ACTIVATE if wp.0 as u32 & 0xFFFF != WA_INACTIVE => {
+                unpark(hwnd);
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            WM_NCDESTROY => {
+                PARKED.with_borrow_mut(|p| p.remove(&(hwnd.0 as isize)));
+                DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_ERASEBKGND => LRESULT(1),
             WM_LBUTTONDBLCLK => {
@@ -66,7 +145,8 @@ unsafe fn toggle_fullscreen(hwnd: HWND) {
         let (style, area) = if style.contains(WS_CAPTION) {
             let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
             let _ = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi);
-            (WS_POPUP | WS_VISIBLE, mi.rcMonitor)
+            // The minimise box makes a click on the taskbar button work in full screen, too.
+            (WS_POPUP | WS_VISIBLE | WS_SYSMENU | WS_MINIMIZEBOX, mi.rcMonitor)
         } else {
             (WS_OVERLAPPEDWINDOW | WS_VISIBLE, RECT { left: 80, top: 80, right: 1360, bottom: 840 })
         };
