@@ -15,9 +15,35 @@ Set the environment variable `VSCENE_DATA_DIR` to use another folder.
 | `application.restore_after_boot` | `false` | Start when you sign in |
 | `application.hide_editor_from_capture` | `false` | Keep the editor out of streams, recordings and screenshots |
 | `application.when_closed` | `"ask"` | What closing the editor does while an output is running: `ask`, `background` or `quit` |
-| `hotkeys.privacy` | `"Ctrl+Alt+P"` | Pauses all outputs. Empty for none |
+| `hotkeys.privacy` | `"Ctrl+Alt+P"` | Pauses or resumes all outputs. Empty for none |
 
-Hotkeys consist of `Ctrl`, `Alt`, `Shift` or `Win` and a letter, a digit or `F1` to `F24`.
+### Hotkeys
+
+Hotkeys consist of `Ctrl`, `Alt`, `Shift` or `Win` and one key:
+
+- a letter, a digit, or `F1` to `F24`
+- `Num0` to `Num9`, `NumPlus`, `NumMinus`, `NumMultiply`, `NumDivide`, `NumDecimal`
+- `Left`, `Right`, `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Delete`
+- `Space`, `Tab`, `Enter`, `Backspace`, `Plus`, `Minus`, `Comma`, `Period`, `Pause`, `ScrollLock`
+
+`F1` to `F24`, `Pause` and `ScrollLock` also work alone. Scenes have their own setting, see below. All
+other hotkeys are entries of `[[hotkeys.custom]]`:
+
+```toml
+[[hotkeys.custom]]
+keys = "Ctrl+Alt+M"
+action = "toggle_layer"
+scene = "game"
+layer = "chat"
+```
+
+| `action` | Also needs | Effect |
+| --- | --- | --- |
+| `pause`, `resume` | | Pauses or resumes all outputs, without the other direction |
+| `show_editor` | | Opens the editor |
+| `next_scene`, `previous_scene` | `display` | Switches to the next or previous scene |
+| `toggle_layer` | `scene`, `layer` | Shows or hides a layer |
+| `toggle_display` | `display` | Switches a display on or off |
 
 ## `[displays.<id>]`
 

@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::hotkey::Binding;
+
 pub const CONFIG_VERSION: u32 = 1;
 pub const MAX_DISPLAYS: usize = 8;
 pub const MAX_LAYERS: usize = 64;
@@ -49,11 +51,14 @@ pub enum CloseAction {
 pub struct Hotkeys {
     /// Toggles the privacy screen. An empty string disables the hotkey.
     pub privacy: String,
+    /// Hotkeys for everything else, except those of scenes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom: Vec<Binding>,
 }
 
 impl Default for Hotkeys {
     fn default() -> Self {
-        Self { privacy: "Ctrl+Alt+P".into() }
+        Self { privacy: "Ctrl+Alt+P".into(), custom: Vec::new() }
     }
 }
 
@@ -400,6 +405,7 @@ impl Config {
                     self.scenes.iter().find(|(_, s)| &s.target_display == id).map(|(k, _)| k.clone());
             }
         }
+        self.check_hotkeys()?;
         self.validate()
     }
 
@@ -416,7 +422,6 @@ impl Config {
             );
             s.validate().with_context(|| format!("scene {id:?}"))?;
         }
-        crate::hotkey::parse_optional(&self.hotkeys.privacy).context("privacy hotkey")?;
         Ok(())
     }
 }
@@ -440,7 +445,6 @@ impl Display {
 impl Scene {
     fn validate(&self) -> Result<()> {
         parse_color(&self.background)?;
-        crate::hotkey::parse_optional(&self.hotkey)?;
         ensure!(self.layers.len() <= MAX_LAYERS, "at most {MAX_LAYERS} layers are supported");
         for (i, l) in self.layers.iter().enumerate() {
             ensure!(self.layer_index(&l.id) == Some(i), "duplicate layer id {:?}", l.id);

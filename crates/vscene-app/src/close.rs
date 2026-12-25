@@ -82,7 +82,7 @@ pub fn setting(ui: &mut Ui, application: &mut Application) {
             (CloseAction::Background, "Keep running"),
             (CloseAction::Quit, "Quit vscene"),
         ];
-        choice(ui, "when closed", &mut application.when_closed, &options);
+        choice(ui, &mut application.when_closed, &options);
     });
 }
 

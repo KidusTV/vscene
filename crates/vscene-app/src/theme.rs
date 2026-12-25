@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use egui::{
     pos2, vec2, Align2, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Galley,
-    Margin, Pos2, Rect, Response, Sense, Shadow, Stroke, StrokeKind, TextStyle, TextWrapMode, Theme, Ui, Vec2,
-    WidgetInfo, WidgetText, WidgetType,
+    Margin, Mesh, Pos2, Rect, Response, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, TextStyle, TextWrapMode,
+    Theme, Ui, Vec2, WidgetInfo, WidgetText, WidgetType,
 };
 
+use egui::scroll_area::ScrollBarVisibility;
 use egui::style::ScrollStyle;
 
 use crate::icons::{self, Icon};
@@ -22,6 +23,8 @@ pub const PAUSED: Color32 = Color32::from_rgb(255, 184, 77);
 pub const ON_PAUSED: Color32 = Color32::from_rgb(31, 19, 0);
 pub const WARNING: Color32 = Color32::from_rgb(255, 200, 116);
 pub const DANGER: Color32 = Color32::from_rgb(255, 157, 157);
+/// The top of a drawn keyboard key.
+pub const KEY: Color32 = Color32::from_rgb(46, 48, 59);
 const SHEET: Color32 = Color32::from_rgb(21, 22, 29);
 
 /// White that lets this much of the ground through, for controls on any surface.
@@ -71,12 +74,23 @@ pub fn apply(ctx: &Context) {
         s.interact_size = vec2(40.0, 32.0);
         s.combo_width = 60.0;
         s.icon_width = 18.0;
-        s.menu_margin = Margin::same(8);
+        s.menu_margin = Margin::ZERO;
         s.window_margin = Margin::same(24);
+        // The mouse wheel also moves the scenes, which only scroll sideways.
+        style.always_scroll_the_only_direction = true;
+        let s = &mut style.spacing;
+        // Thin and quiet until the pointer comes close, and always on top of the content's margin.
         s.scroll = ScrollStyle {
-            bar_width: 6.0,
+            bar_width: 8.0,
             floating_width: 4.0,
-            floating_allocated_width: 8.0,
+            handle_min_length: 36.0,
+            bar_inner_margin: 2.0,
+            bar_outer_margin: 4.0,
+            dormant_handle_opacity: 0.2,
+            active_handle_opacity: 0.45,
+            interact_handle_opacity: 0.85,
+            active_background_opacity: 0.0,
+            interact_background_opacity: 0.0,
             ..ScrollStyle::floating()
         };
 
@@ -116,13 +130,79 @@ pub fn apply(ctx: &Context) {
     });
 }
 
-/// The floating surface for lists and properties.
+/// The floating surface for lists and properties. Its content brings its own margin.
 pub fn card() -> Frame {
     Frame::new()
         .fill(Color32::from_rgba_premultiplied(9, 10, 14, 200))
         .stroke(Stroke::new(1.0_f32, glass(20)))
         .corner_radius(18)
-        .inner_margin(Margin::symmetric(16, 16))
+}
+
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    a.lerp_to_gamma(b, t.clamp(0.0, 1.0))
+}
+
+/// Scrolls inside of a rounded surface. The thumb runs in the margin next to the content, so
+/// nothing moves when it appears, and content fades out where there is more to see.
+pub fn scroll<R>(
+    ui: &mut Ui,
+    salt: &str,
+    max_height: f32,
+    margin: i8,
+    radius: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let start = ui.available_rect_before_wrap();
+    let bar = Rect::from_min_size(start.min, vec2(start.width(), max_height)).shrink2(vec2(0.0, radius * 0.7));
+    let overflow = ui.id().with((salt, "overflow"));
+    // A thumb for a few pixels of empty margin would only be noise.
+    let bar_visible = match ui.data(|d| d.get_temp::<f32>(overflow)).unwrap_or(0.0) > margin as f32 {
+        true => ScrollBarVisibility::VisibleWhenNeeded,
+        false => ScrollBarVisibility::AlwaysHidden,
+    };
+    let clip_margin = std::mem::replace(&mut ui.visuals_mut().clip_rect_margin, 0.0);
+    let out = ScrollArea::vertical()
+        .scroll_bar_visibility(bar_visible)
+        .id_salt(salt)
+        .max_height(max_height)
+        .auto_shrink([false, true])
+        .scroll_bar_rect(bar)
+        .show(ui, |ui| Frame::new().inner_margin(Margin::same(margin)).show(ui, content).inner);
+    ui.visuals_mut().clip_rect_margin = clip_margin;
+    let hidden = out.content_size.y - out.inner_rect.height();
+    ui.data_mut(|d| d.insert_temp(overflow, hidden));
+    let above = (out.state.offset.y / 24.0).clamp(0.0, 1.0);
+    let below = ((hidden - out.state.offset.y) / 24.0).clamp(0.0, 1.0);
+    fade(ui, out.inner_rect, radius, above, true);
+    fade(ui, out.inner_rect, radius, below, false);
+    out.inner
+}
+
+fn fade(ui: &Ui, area: Rect, radius: f32, strength: f32, top: bool) {
+    if strength <= 0.0 {
+        return;
+    }
+    let mut mesh = Mesh::default();
+    let dark = Color32::from_rgb(12, 13, 18).gamma_multiply(0.94 * strength);
+    let steps = 8;
+    let corner = (0..=steps).map(|k| radius * k as f32 / steps as f32);
+    let columns = corner.clone().map(|x| (area.left() + x, x)).chain(corner.rev().map(|x| (area.right() - x, x)));
+    for (k, (x, inset)) in columns.enumerate() {
+        // Follows the round corner of the surface.
+        let drop = radius - (radius * radius - (radius - inset).powi(2)).max(0.0).sqrt();
+        let (y, end) = match top {
+            true => (area.top() + drop, area.top() + 34.0),
+            false => (area.bottom() - drop, area.bottom() - 34.0),
+        };
+        mesh.colored_vertex(pos2(x, y), dark);
+        mesh.colored_vertex(pos2(x, end), Color32::TRANSPARENT);
+        if k > 0 {
+            let i = 2 * k as u32;
+            mesh.add_triangle(i - 2, i - 1, i);
+            mesh.add_triangle(i - 1, i, i + 1);
+        }
+    }
+    ui.painter().with_clip_rect(area).add(Shape::mesh(mesh));
 }
 
 /// One line of text that is cut off with an ellipsis at `width`.
@@ -168,29 +248,6 @@ pub fn text_button(ui: &mut Ui, text: &str, color: Color32) -> Response {
         ui.painter().hline(rect.x_range(), rect.center().y + 10.0, Stroke::new(1.0_f32, color));
     }
     focus_ring(ui, &r, 4.0);
-    r
-}
-
-/// The one prominent button: symbol, label and an optional hotkey.
-pub fn pill(ui: &mut Ui, icon: Icon, label: &str, hotkey: &str, fill: Color32, text: Color32) -> Response {
-    let label_text = line(ui, label, semibold(15.0), f32::INFINITY);
-    let key_text = line(ui, hotkey, FontId::proportional(13.0), f32::INFINITY);
-    let key_width = if hotkey.is_empty() { 0.0 } else { key_text.size().x + 10.0 };
-    let size = vec2(20.0 + 14.0 + 10.0 + label_text.size().x + key_width + 20.0, 42.0);
-    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
-    let hot = ui.ctx().animate_bool(r.id, r.hovered());
-    ui.painter().rect_filled(rect, 21.0, fill.gamma_multiply(1.0 - 0.14 * hot));
-    let mut x = rect.left() + 20.0;
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0)), icon, text);
-    x += 24.0;
-    let width = label_text.size().x;
-    place(ui, pos2(x, rect.center().y), Align2::LEFT_CENTER, label_text, text);
-    if !hotkey.is_empty() {
-        let soft = text.gamma_multiply(0.72);
-        place(ui, pos2(x + width + 10.0, rect.center().y), Align2::LEFT_CENTER, key_text, soft);
-    }
-    focus_ring(ui, &r, 21.0);
     r
 }
 
@@ -273,4 +330,9 @@ pub fn primary(ui: &mut Ui, text: &str) -> Response {
 pub fn dialog(ctx: &Context) -> Frame {
     let style = ctx.style();
     Frame::window(&style).inner_margin(Margin::same(24))
+}
+
+/// For panels whose content scrolls and brings its own margin.
+pub fn sheet(ctx: &Context) -> Frame {
+    dialog(ctx).inner_margin(Margin::ZERO)
 }

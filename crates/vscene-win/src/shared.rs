@@ -5,11 +5,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use serde::Serialize;
 use serde_json::{json, Value};
+use vscene_core::hotkey::Action;
 use vscene_core::store::{self, Store};
 use vscene_core::{command, Config};
 
@@ -24,6 +25,8 @@ pub struct Status {
     pub displays: BTreeMap<String, DisplayStatus>,
     /// `scene/layer` to the reason why it is not shown.
     pub layers: BTreeMap<String, String>,
+    /// Hotkeys that another program already uses.
+    pub taken_hotkeys: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -67,6 +70,9 @@ pub struct Shared {
     pub status: Mutex<Status>,
     pub preview: Mutex<Preview>,
     pub privacy: AtomicBool,
+    /// Hotkeys do nothing until then. The editor extends this while it records a new one, so they
+    /// come back by themselves whatever happens to it.
+    pub recording_until: Mutex<Option<Instant>>,
     pub quit: AtomicBool,
     pub requests: Mutex<Receiver<EngineRequest>>,
     sender: Mutex<Sender<EngineRequest>>,
@@ -87,6 +93,7 @@ impl Shared {
             status: Mutex::default(),
             preview: Mutex::default(),
             privacy: AtomicBool::new(false),
+            recording_until: Mutex::default(),
             quit: AtomicBool::new(false),
             requests: Mutex::new(requests),
             sender: Mutex::new(sender),
@@ -200,6 +207,23 @@ impl Shared {
             }
             other => anyhow::bail!("unknown command {other:?}"),
         })
+    }
+
+    /// Does what a hotkey stands for.
+    pub fn perform(&self, action: &Action) {
+        match action {
+            Action::TogglePause => self.set_privacy(!self.privacy.load(Ordering::Relaxed)),
+            Action::Pause => self.set_privacy(true),
+            Action::Resume => self.set_privacy(false),
+            Action::ShowEditor => self.emit(UiEvent::Show),
+            _ => {
+                let mut current = lock(&self.config);
+                let mut next = current.clone();
+                if action.apply(&mut next) && next.normalize().is_ok() {
+                    self.commit(&mut current, next);
+                }
+            }
+        }
     }
 
     pub fn set_privacy(&self, on: bool) {

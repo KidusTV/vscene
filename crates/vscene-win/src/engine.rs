@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use vscene_core::geometry::{place, Rect};
-use vscene_core::hotkey::parse_optional;
+use vscene_core::hotkey::{parse, Binding};
 use vscene_core::{parse_color, Align, Config, Display, Effect, Layer, Output, Source};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -131,31 +131,24 @@ impl Drop for Timer {
 
 #[derive(Default)]
 struct Hotkeys {
-    registered: Vec<(String, Action)>,
-    pub errors: Vec<String>,
-}
-
-#[derive(Clone, PartialEq)]
-enum Action {
-    Privacy,
-    Scene(String),
+    registered: Vec<Binding>,
+    /// The keys that Windows did not give us.
+    pub taken: Vec<String>,
 }
 
 impl Hotkeys {
     fn update(&mut self, config: &Config) {
-        let mut wanted = vec![(config.hotkeys.privacy.clone(), Action::Privacy)];
-        wanted.extend(config.scenes.iter().map(|(id, s)| (s.hotkey.clone(), Action::Scene(id.clone()))));
-        wanted.retain(|(k, _)| !k.trim().is_empty());
+        let wanted = config.bindings();
         if wanted == self.registered {
             return;
         }
         self.clear();
-        self.errors.clear();
-        for (i, (text, _)) in wanted.iter().enumerate() {
-            let Ok(Some(h)) = parse_optional(text) else { continue };
+        self.taken.clear();
+        for (i, b) in wanted.iter().enumerate() {
+            let Ok(h) = parse(&b.keys) else { continue };
             let modifiers = HOT_KEY_MODIFIERS(h.modifiers) | MOD_NOREPEAT;
             if unsafe { RegisterHotKey(None, i as i32, modifiers, h.key) }.is_err() {
-                self.errors.push(format!("hotkey {text} is used twice or by another program"));
+                self.taken.push(b.keys.clone());
             }
         }
         self.registered = wanted;
@@ -229,6 +222,11 @@ fn run(shared: &Shared) -> Result<()> {
         if current != revision {
             revision = current;
             e.configure(shared.config())?;
+        }
+        // While the editor waits for new keys, the old ones must reach it instead of acting.
+        if lock(&shared.recording_until).is_some_and(|t| now < t) {
+            hotkeys.clear();
+        } else {
             hotkeys.update(&e.config);
         }
         let privacy = shared.privacy.load(Ordering::Relaxed);
@@ -242,7 +240,7 @@ fn run(shared: &Shared) -> Result<()> {
         e.render(now)?;
         e.answer_requests();
         if now >= next_stats {
-            e.publish(&hotkeys.errors);
+            e.publish(&hotkeys.taken);
             next_stats = now + STATS_INTERVAL;
         }
         let idle = now + Duration::from_millis(100);
@@ -261,14 +259,8 @@ impl Engine<'_> {
         let mut msg = MSG::default();
         while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
             if msg.message == WM_HOTKEY {
-                match hotkeys.registered.get(msg.wParam.0).map(|h| h.1.clone()) {
-                    Some(Action::Privacy) => {
-                        self.shared.set_privacy(!self.shared.privacy.load(Ordering::Relaxed));
-                    }
-                    Some(Action::Scene(id)) => {
-                        let _ = self.shared.execute("scene.activate", serde_json::json!({ "id": id }));
-                    }
-                    None => {}
+                if let Some(b) = hotkeys.registered.get(msg.wParam.0) {
+                    self.shared.perform(&b.action);
                 }
                 continue;
             }
@@ -486,7 +478,7 @@ impl Engine<'_> {
         }
     }
 
-    fn publish(&mut self, hotkey_errors: &[String]) {
+    fn publish(&mut self, taken: &[String]) {
         let mut displays = BTreeMap::new();
         let mut layers = BTreeMap::new();
         for (id, s) in &mut self.screens {
@@ -516,7 +508,8 @@ impl Engine<'_> {
         let mut status = lock(&self.shared.status);
         status.displays = displays;
         status.layers = layers;
-        status.error = hotkey_errors.first().cloned();
+        status.error = taken.first().map(|k| format!("The hotkey {k} is already in use elsewhere"));
+        status.taken_hotkeys = taken.to_vec();
         drop(status);
     }
 }

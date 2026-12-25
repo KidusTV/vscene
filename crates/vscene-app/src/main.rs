@@ -13,11 +13,17 @@ mod fields;
 #[cfg(windows)]
 mod icons;
 #[cfg(windows)]
+mod keys;
+#[cfg(windows)]
+mod menu;
+#[cfg(windows)]
 mod painter;
 #[cfg(windows)]
 mod screen;
 #[cfg(windows)]
 mod theme;
+#[cfg(windows)]
+mod toggle;
 
 #[cfg(windows)]
 fn main() {

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use vscene_core::store::Store;
 use vscene_core::Config;
+use vscene_win::shared::lock;
 use vscene_win::{desktop, engine, pipe, Shared};
 
 fn wine() -> bool {
@@ -381,4 +382,43 @@ fn captures_a_window() {
     let _ = child.kill();
     let _ = child.wait();
     result.unwrap();
+}
+
+/// Presses real keys.
+#[test]
+fn hotkeys_act_unless_new_ones_are_recorded() {
+    use vscene_core::hotkey::Action;
+    use vscene_win::windows::Win32::UI::Input::KeyboardAndMouse::{
+        keybd_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_F23,
+    };
+    if wine() {
+        eprintln!("SKIPPED: needs a desktop");
+        return;
+    }
+    let press = || unsafe {
+        keybd_event(VK_F23.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
+        std::thread::sleep(Duration::from_millis(50));
+        keybd_event(VK_F23.0 as u8, 0, KEYEVENTF_KEYUP, 0);
+        std::thread::sleep(Duration::from_millis(700));
+    };
+    let e = Running::start("hotkeys");
+    e.run("layer.add", area("cover", json!({ "source": "color", "color": "#C81E5A" }), [0, 0, 320, 200]));
+    e.expect(160, 100, [200, 30, 90]);
+    let mut config = e.shared.config();
+    config.set_hotkey(&Action::ToggleLayer { scene: "default".into(), layer: "cover".into() }, "F23");
+    e.shared.replace(config).unwrap();
+    std::thread::sleep(Duration::from_millis(700));
+
+    let visible = || e.shared.config().scenes["default"].layers[0].visible;
+    press();
+    assert!(!visible());
+    e.expect(160, 100, [32, 64, 96]);
+    *lock(&e.shared.recording_until) = Some(Instant::now() + Duration::from_millis(1500));
+    std::thread::sleep(Duration::from_millis(300));
+    press();
+    assert!(!visible(), "the keys belong to the editor now");
+    std::thread::sleep(Duration::from_millis(900));
+    press();
+    assert!(visible(), "hotkeys come back by themselves");
+    assert!(lock(&e.shared.status).taken_hotkeys.is_empty());
 }

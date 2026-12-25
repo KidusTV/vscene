@@ -31,7 +31,7 @@ you can share it with Discord or any other program that captures windows or scre
 | --- | --- |
 | **Sources** | Windows, monitors, images, text with live placeholders, color areas |
 | **Layout** | Move, resize, rotate, crop, opacity, layer order, snapping to edges and centers |
-| **Privacy** | Black out, pixelate or blur any area; a hotkey pauses all outputs; the editor can hide itself from streams |
+| **Privacy** | Black out, pixelate or blur any area; hotkeys pause all outputs or hide single layers; the editor can hide itself from streams |
 | **Scenes** | Several scenes per display, switched by click, global hotkey or command line |
 | **Displays** | Up to 8 independent canvases, each with its own size, frame rate and output |
 | **Profiles** | Save and load complete setups as TOML files |
@@ -60,6 +60,8 @@ Windows SmartScreen may show a warning on the first start.
 3. Click **Choose an output** at the top: *Own screen*, *Window*, or *Full screen on* a second monitor.
 4. Add more scenes with **+** at the bottom, and click a scene to show it. Its **...** button leads to its
    name, background and hotkey.
+5. If you like, choose your own hotkeys under *Settings*, *Hotkeys*: press the keys, and they work in every
+   program. They can pause, switch scenes, show or hide a layer, and switch a display on or off.
 
 The top of the editor always says whether you are live. While the output is paused, the whole window
 turns amber.
@@ -75,6 +77,9 @@ Without a running output, closing the editor quits vscene.
 | Drag a corner with <kbd>Shift</kbd> | Switch between free and fixed aspect ratio |
 | Arrow keys, with <kbd>Shift</kbd> | Move by 1 pixel, by 10 pixels |
 | Drag in the *Layers* list, or the arrows below it | Change which layer covers which |
+| Eye and lock in the *Layers* list | Hide a layer, or protect it from changes with the mouse |
+| Right-click a layer or scene, then *Hotkey…* | Choose the keys that show or hide it |
+| Right-click on almost anything | Everything you can do with it |
 | <kbd>Delete</kbd> | Remove the selected layer |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> | Pause or resume all outputs (works everywhere, can be changed) |
 
