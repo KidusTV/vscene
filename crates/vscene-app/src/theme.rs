@@ -27,6 +27,47 @@ pub const DANGER: Color32 = Color32::from_rgb(255, 157, 157);
 pub const KEY: Color32 = Color32::from_rgb(46, 48, 59);
 const SHEET: Color32 = Color32::from_rgb(21, 22, 29);
 
+pub trait Hint {
+    /// A short text while the pointer rests on it.
+    fn hint(self, text: impl Into<egui::WidgetText>) -> Self;
+}
+
+impl Hint for Response {
+    fn hint(self, text: impl Into<egui::WidgetText>) -> Self {
+        self.on_hover_ui(|ui| {
+            Frame::NONE.inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                ui.set_max_width(260.0);
+                ui.label(text);
+            });
+        })
+    }
+}
+
+/// Distances around and between the parts of the window.
+#[derive(Clone, Copy)]
+pub struct Space {
+    /// To the left and right edge.
+    pub side: f32,
+    /// To the top and bottom edge.
+    pub edge: f32,
+    pub gap: f32,
+    pub bar: f32,
+}
+
+impl Space {
+    pub fn new(screen: Rect) -> Self {
+        match screen.width() < 1000.0 || screen.height() < 640.0 {
+            true => Self { side: 16.0, edge: 8.0, gap: 12.0, bar: 50.0 },
+            false => Self { side: 24.0, edge: 16.0, gap: 16.0, bar: 50.0 },
+        }
+    }
+
+    /// Where everything below the top bar starts.
+    pub fn below_bar(&self) -> f32 {
+        self.edge + self.bar + self.gap
+    }
+}
+
 /// White that lets this much of the ground through, for controls on any surface.
 pub const fn glass(alpha: u8) -> Color32 {
     Color32::from_rgba_premultiplied(alpha, alpha, alpha, alpha)
@@ -69,7 +110,7 @@ pub fn apply(ctx: &Context) {
         ]
         .into();
         let s = &mut style.spacing;
-        s.item_spacing = vec2(8.0, 7.0);
+        s.item_spacing = vec2(8.0, 8.0);
         s.button_padding = vec2(12.0, 6.0);
         s.interact_size = vec2(40.0, 32.0);
         s.combo_width = 60.0;
@@ -224,17 +265,21 @@ pub fn focus_ring(ui: &Ui, r: &Response, radius: f32) {
 
 /// A square button with only a symbol. `name` is its tooltip and accessible name.
 pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, size: Vec2, fill: u8) -> Response {
+    colored_icon_button(ui, icon, name, size, fill, TEXT)
+}
+
+pub fn colored_icon_button(ui: &mut Ui, icon: Icon, name: &str, size: Vec2, fill: u8, color: Color32) -> Response {
     let sense = if ui.is_enabled() { Sense::click() } else { Sense::hover() };
     let (rect, r) = ui.allocate_exact_size(size, sense);
     r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), name));
-    paint_icon_button(ui, &r, icon, rect, fill);
-    r.on_hover_text(name)
+    paint_icon_button(ui, &r, icon, rect, fill, color);
+    r.hint(name)
 }
 
-pub fn paint_icon_button(ui: &Ui, r: &Response, icon: Icon, rect: Rect, fill: u8) {
+pub fn paint_icon_button(ui: &Ui, r: &Response, icon: Icon, rect: Rect, fill: u8, color: Color32) {
     let hot = ui.ctx().animate_bool(r.id.with("hot"), r.hovered() && ui.is_enabled());
     ui.painter().rect_filled(rect, 10.0, glass(fill + (hot * 24.0) as u8));
-    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(17.0)), icon, TEXT);
+    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(17.0)), icon, color);
     focus_ring(ui, r, 10.0);
 }
 
@@ -306,19 +351,6 @@ pub fn drop_button(ui: &mut Ui, text: &str, font: FontId, color: Color32, max_wi
     let arrow = Rect::from_center_size(pos2(rect.right() - 7.0, rect.center().y + 1.0), Vec2::splat(14.0));
     icons::paint(ui.painter(), arrow, Icon::Down, color);
     focus_ring(ui, &r, 8.0);
-    r
-}
-
-pub fn labeled_icon(ui: &mut Ui, icon: Icon, text: &str) -> Response {
-    let galley = line(ui, text, FontId::proportional(15.0), f32::INFINITY);
-    let (rect, r) = ui.allocate_exact_size(vec2(galley.size().x + 48.0, 38.0), Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), text));
-    let hot = ui.ctx().animate_bool(r.id.with("hot"), r.hovered());
-    ui.painter().rect_filled(rect, 12.0, glass((hot * 26.0) as u8));
-    let at = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(17.0));
-    icons::paint(ui.painter(), at, icon, TEXT);
-    place(ui, pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, galley, TEXT);
-    focus_ring(ui, &r, 12.0);
     r
 }
 

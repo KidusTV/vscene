@@ -3,6 +3,7 @@
 //! The picture is the largest thing in the window and lights everything around it, so a look from
 //! the corner of the eye is enough to tell a running output from a paused one.
 
+mod fullscreen;
 mod hotkeys;
 mod layers;
 mod scenes;
@@ -13,8 +14,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use egui::{
-    pos2, vec2, Align, Align2, CentralPanel, Color32, Context, FontId, Frame, Galley, Layout, Mesh, Rect, RichText,
-    Sense, Shape, Stroke, StrokeKind, TextureId, Ui, UiBuilder,
+    pos2, vec2, Align, Align2, CentralPanel, Color32, Context, FontId, Frame, Layout, Mesh, Rect, RichText, Sense,
+    Shape, Stroke, StrokeKind, TextureId, Ui, UiBuilder, Vec2,
 };
 use vscene_core::hotkey::Action;
 use vscene_core::Config;
@@ -29,7 +30,8 @@ use crate::icons::Icon;
 use crate::menu::{self, Pages};
 use crate::painter::GLOW;
 use crate::screen::ScreenSetup;
-use crate::theme::{self, glass, mix, GROUND, PAUSED, SECONDARY, TEXT, WARNING};
+use crate::theme::Hint as _;
+use crate::theme::{self, glass, mix, Space, GROUND, PAUSED, TEXT, WARNING};
 use crate::toggle::Toggle;
 
 /// The panel that is open on top of the editor.
@@ -44,8 +46,8 @@ enum Panel {
     Scene(i32),
 }
 
-/// Toggle, divider and margins, without the texts for the hotkey and the output.
-const CAPSULE: f32 = 214.0 + 29.0 + 22.0 + 8.0 + 16.0;
+/// Toggle, divider and margins, without the name of the output.
+const CAPSULE: f32 = 214.0 + 33.0 + 22.0 + 8.0 + 14.0;
 
 pub struct Editor {
     shared: Arc<Shared>,
@@ -59,6 +61,11 @@ pub struct Editor {
     edited: Option<String>,
     toggle: Toggle,
     recorder: Recorder,
+    fullscreen: bool,
+    /// Height of the box for the layers, if nothing had to scroll.
+    list_height: f32,
+    /// Height of the pictures of the scenes.
+    tile: f32,
     /// Keys that show or hide a layer of the active scene.
     layer_keys: HashMap<String, String>,
     /// Where the painter keeps the last picture of each scene.
@@ -97,6 +104,9 @@ impl Editor {
             edited: None,
             toggle: Toggle::default(),
             recorder: Recorder::default(),
+            fullscreen: false,
+            list_height: f32::INFINITY,
+            tile: 0.0,
             layer_keys: HashMap::new(),
             thumbs: BTreeMap::new(),
             next_thumb: 16,
@@ -136,7 +146,11 @@ impl Editor {
             self.display = config.displays.keys().next().cloned().unwrap_or_default();
         }
 
-        CentralPanel::default().frame(Frame::NONE.fill(GROUND)).show(ctx, |ui| self.window(ui, &mut config, &status));
+        self.fullscreen_keys(ctx);
+        CentralPanel::default().frame(Frame::NONE.fill(GROUND)).show(ctx, |ui| match self.fullscreen {
+            true => self.fullscreen_view(ui, &mut config),
+            false => self.window(ui, &mut config, &status),
+        });
         self.panels(ctx, &mut config);
         self.recorder_dialog(ctx, &mut config);
         self.screen.ui(ctx, &mut config);
@@ -156,12 +170,21 @@ impl Editor {
 
     fn window(&mut self, ui: &mut Ui, config: &mut Config, status: &Status) {
         let screen = ui.max_rect();
-        let small = screen.width() < 1000.0 || screen.height() < 640.0;
-        let (side, edge, gap) = if small { (14.0, 8.0, 10.0) } else { (24.0, 16.0, 18.0) };
-        let area = screen.shrink2(vec2(side, edge));
+        let space = Space::new(screen);
+        let gap = space.gap;
+        let area = screen.shrink2(vec2(space.side, space.edge));
+        let width = if area.width() < 952.0 { 252.0 } else { 268.0 };
+        let top = Rect::from_min_size(area.min, vec2(area.width(), space.bar));
+        // In a tall window the pictures of the scenes take the room that the canvas cannot use.
         let tile = (screen.height() * 0.1).clamp(52.0, 90.0);
-        let top = Rect::from_min_size(area.min, vec2(area.width(), 52.0));
-        let bottom = Rect::from_min_max(pos2(area.left(), area.bottom() - tile - 40.0), area.max);
+        let shape = config.displays.get(&self.display).map_or(1.0, |d| d.height as f32 / d.width as f32);
+        let canvas = (area.width() - width - gap) * shape;
+        let tile = (area.height() - space.bar - 2.0 * gap - scenes::NAME - canvas).clamp(tile, tile * 1.5);
+        self.tile = tile;
+        // In a wide window the layers take what the canvas leaves.
+        let canvas = (area.height() - space.bar - 2.0 * gap - scenes::NAME - tile) / shape;
+        let width = (area.width() - gap - canvas).clamp(width, 380.0);
+        let bottom = Rect::from_min_max(pos2(area.left(), area.bottom() - tile - scenes::NAME), area.max);
         let mut body =
             Rect::from_min_max(pos2(area.left(), top.bottom() + gap), pos2(area.right(), bottom.top() - gap));
 
@@ -169,7 +192,7 @@ impl Editor {
         let ground = ui.interact(screen, ui.id().with("ground"), Sense::click());
         menu::context(&ground, |ui| self.window_menu(ui, config));
         self.backdrop(ui, screen, live);
-        region(ui, "top", top, Layout::left_to_right(Align::Center), |ui| self.top_bar(ui, config, small));
+        region(ui, "top", top, Layout::left_to_right(Align::Center), |ui| self.top_bar(ui, config));
         if let Some(line) = self.notice(ui, config, status, body) {
             body.min.y = line.bottom() + gap;
         }
@@ -188,9 +211,11 @@ impl Editor {
                 _ => None,
             })
             .collect();
-        let width = if small { 252.0 } else { 268.0 };
-        let list = Rect::from_min_max(pos2(body.right() - width, body.top()), body.max);
-        let picture = Rect::from_min_max(body.min, pos2(list.left() - gap, body.bottom()));
+        let picture = Rect::from_min_max(body.min, pos2(body.right() - width - gap, body.bottom()));
+        // Ends with the canvas, unless that would waste much room.
+        let end = body.top() + picture.width() * shape;
+        let end = if body.bottom() - end > 40.0 { body.bottom() } else { end.min(body.bottom()) };
+        let list = Rect::from_min_max(pos2(body.right() - width, body.top()), pos2(body.right(), end));
         let display = config.displays.get(&self.display).cloned();
         let scene = scene_id.as_ref().and_then(|id| config.scenes.get_mut(id));
         match (display, scene_id.as_ref(), scene) {
@@ -274,10 +299,8 @@ impl Editor {
         ui.painter().add(Shape::mesh(veil));
     }
 
-    fn top_bar(&mut self, ui: &mut Ui, config: &mut Config, small: bool) {
+    fn top_bar(&mut self, ui: &mut Ui, config: &mut Config) {
         let bar = ui.max_rect();
-        let hotkey = if small { "" } else { config.hotkeys.privacy.trim() };
-        let hotkey = theme::line(ui, hotkey, FontId::proportional(13.0), 130.0);
         let current = match config.displays.get(&self.display) {
             None => "No display",
             Some(d) if !d.enabled => "Switched off",
@@ -290,14 +313,13 @@ impl Editor {
         };
         let output = theme::line(ui, current, FontId::proportional(15.0), 120.0);
         // The same width in every state, so nothing next to it ever moves.
-        let hotkey_width = if hotkey.size().x > 0.0 { hotkey.size().x + 14.0 } else { 0.0 };
-        let width = CAPSULE + output.size().x + hotkey_width;
+        let width = CAPSULE + output.size().x;
         let capsule = Rect::from_center_size(bar.center(), vec2(width, 50.0));
 
         let name = config.displays.get(&self.display).map_or("No display", |d| &d.name).to_string();
         let room = (capsule.left() - bar.left() - 44.0).max(40.0);
         let button = theme::drop_button(ui, &name, theme::medium(20.0), TEXT, room);
-        let button = button.on_hover_text("Displays");
+        let button = button.hint("Displays");
         menu::below(ui, &button, 250.0, |ui| {
             for (id, d) in &config.displays {
                 if menu::check(ui, *id == self.display, &d.name) {
@@ -312,11 +334,15 @@ impl Editor {
 
         let right = Rect::from_min_max(pos2(capsule.right(), bar.top()), bar.max);
         region(ui, "right", right, Layout::right_to_left(Align::Center), |ui| {
-            let r = theme::labeled_icon(ui, Icon::Settings, "Settings");
+            let size = Vec2::splat(40.0);
+            let r = theme::icon_button(ui, Icon::Settings, "Settings", size, 18);
             if r.clicked() {
                 self.panel = Panel::Settings;
             }
             menu::context(&r, |ui| self.window_menu(ui, config));
+            if theme::icon_button(ui, Icon::Expand, "Full screen (F11)", size, 18).clicked() {
+                self.enter_fullscreen();
+            }
         });
 
         let t = self.toggle.amount();
@@ -325,13 +351,13 @@ impl Editor {
         let border = Stroke::new(1.0_f32, mix(glass(28), PAUSED.gamma_multiply(0.5), t));
         ui.painter().rect_stroke(capsule, 25.0, border, StrokeKind::Inside);
         region(ui, "capsule", capsule.shrink(4.0), Layout::left_to_right(Align::Center), |ui| {
-            self.capsule(ui, config, hotkey, current);
+            self.capsule(ui, config, current);
         });
         menu::context(&ground, |ui| self.output_menu(ui, config));
     }
 
     /// Everything about the output in one place.
-    fn capsule(&mut self, ui: &mut Ui, config: &mut Config, hotkey: Arc<Galley>, current: &str) {
+    fn capsule(&mut self, ui: &mut Ui, config: &mut Config, current: &str) {
         ui.spacing_mut().item_spacing.x = 0.0;
         let paused = self.paused();
         let live = config.displays.get(&self.display).is_some_and(|d| d.enabled && d.output != "off");
@@ -340,17 +366,12 @@ impl Editor {
         if let Some(to) = self.toggle.ui(ui, first, live, paused, config.hotkeys.privacy.trim()) {
             self.shared.set_privacy(to);
         }
-        if hotkey.size().x > 0.0 {
-            ui.add_space(14.0);
-            let (rect, _) = ui.allocate_exact_size(hotkey.size(), Sense::hover());
-            ui.painter().galley_with_override_text_color(rect.min, hotkey, SECONDARY);
-        }
-        ui.add_space(14.0);
+        ui.add_space(16.0);
         let (line, _) = ui.allocate_exact_size(vec2(1.0, 20.0), Sense::hover());
         ui.painter().rect_filled(line, 0.0, glass(40));
-        ui.add_space(14.0);
+        ui.add_space(16.0);
         let button = theme::drop_button(ui, current, FontId::proportional(15.0), TEXT, 120.0);
-        let button = button.on_hover_text("Where the picture is shown");
+        let button = button.hint("Where the picture is shown");
         menu::below(ui, &button, 330.0, |ui| self.outputs(ui, config));
         menu::context(&button, |ui| self.output_menu(ui, config));
     }
@@ -420,6 +441,9 @@ impl Editor {
         if config.displays.contains_key(&self.display) && menu::item(ui, Icon::Plus, "New scene", "") {
             self.new_scene(config);
         }
+        if menu::item(ui, Icon::Expand, "Full screen", "F11") {
+            self.enter_fullscreen();
+        }
         menu::group(ui);
         let hide = &mut config.application.hide_editor_from_capture;
         let (icon, text) = match *hide {
@@ -461,7 +485,7 @@ impl Editor {
                 self.problem = None;
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(egui::Label::new(RichText::new(&text).color(WARNING)).truncate()).on_hover_text(&text);
+                ui.add(egui::Label::new(RichText::new(&text).color(WARNING)).truncate()).hint(&text);
             });
         });
         Some(line)

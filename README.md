@@ -60,7 +60,7 @@ Windows SmartScreen may show a warning on the first start.
 3. Click **Choose an output** at the top: *Own screen*, *Window*, or *Full screen on* a second monitor.
 4. Add more scenes with **+** at the bottom, and click a scene to show it. Its **...** button leads to its
    name, background and hotkey.
-5. If you like, choose your own hotkeys under *Settings*, *Hotkeys*: press the keys, and they work in every
+5. If you like, choose your own hotkeys under *Settings* (the gear), *Hotkeys*: press the keys, and they work in every
    program. They can pause, switch scenes, show or hide a layer, and switch a display on or off.
 
 The top of the editor always says whether you are live. While the output is paused, the whole window
@@ -78,6 +78,7 @@ Without a running output, closing the editor quits vscene.
 | Arrow keys, with <kbd>Shift</kbd> | Move by 1 pixel, by 10 pixels |
 | Drag in the *Layers* list, or the arrows below it | Change which layer covers which |
 | Eye and lock in the *Layers* list | Hide a layer, or protect it from changes with the mouse |
+| <kbd>F11</kbd>, or the arrows at the top right | See the picture in full screen, <kbd>Esc</kbd> to leave |
 | Right-click a layer or scene, then *Hotkey…* | Choose the keys that show or hide it |
 | Right-click on almost anything | Everything you can do with it |
 | <kbd>Delete</kbd> | Remove the selected layer |

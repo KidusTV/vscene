@@ -37,6 +37,8 @@ pub enum Icon {
     Shape,
     Quit,
     Keyboard,
+    Expand,
+    Collapse,
 }
 
 impl From<&Source> for Icon {
@@ -126,12 +128,27 @@ pub fn paint(p: &Painter, area: Rect, icon: Icon, color: Color32) {
             line(&[(3.0, 8.0), (13.0, 8.0)]);
         }
         Icon::Settings => {
-            line(&[(1.5, 4.5), (8.8, 4.5)]);
-            line(&[(13.2, 4.5), (14.5, 4.5)]);
-            line(&[(1.5, 11.5), (2.8, 11.5)]);
-            line(&[(7.2, 11.5), (14.5, 11.5)]);
-            p.circle_stroke(at(11.0, 4.5), 2.1 * k, stroke);
-            p.circle_stroke(at(5.0, 11.5), 2.1 * k, stroke);
+            // A gear with eight teeth.
+            let tooth = std::f32::consts::TAU / 8.0;
+            let corner = |i: usize| {
+                let (turn, radius) = [(-0.30, 5.4), (-0.19, 7.1), (0.19, 7.1), (0.30, 5.4)][i % 4];
+                let (y, x) = ((((i / 4) % 8) as f32 + turn) * tooth).sin_cos();
+                (8.0 + radius * x, 8.0 + radius * y)
+            };
+            line(&(0..=32).map(corner).collect::<Vec<_>>());
+            p.circle_stroke(area.center(), 2.3 * k, stroke);
+        }
+        Icon::Expand => {
+            line(&[(9.4, 2.4), (13.6, 2.4), (13.6, 6.6)]);
+            line(&[(13.4, 2.6), (9.2, 6.8)]);
+            line(&[(6.6, 13.6), (2.4, 13.6), (2.4, 9.4)]);
+            line(&[(2.6, 13.4), (6.8, 9.2)]);
+        }
+        Icon::Collapse => {
+            line(&[(9.2, 2.6), (9.2, 6.8), (13.4, 6.8)]);
+            line(&[(9.4, 6.6), (13.8, 2.2)]);
+            line(&[(2.6, 9.2), (6.8, 9.2), (6.8, 13.4)]);
+            line(&[(6.6, 9.4), (2.2, 13.8)]);
         }
         Icon::Down => line(&[(4.3, 6.3), (8.0, 10.0), (11.7, 6.3)]),
         Icon::MoveUp => {

@@ -6,6 +6,7 @@
 use egui::{pos2, vec2, Align2, Color32, Painter, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType};
 
 use crate::icons::{self, Icon};
+use crate::theme::Hint as _;
 use crate::theme::{self, glass, mix, LIVE, ON_PAUSED, PAUSED, SECONDARY, TEXT};
 
 const STIFFNESS: f32 = 460.0;
@@ -91,7 +92,7 @@ impl Toggle {
             (false, false) => "Show “Paused” instead of the scene on all outputs",
         };
         let hint = if hotkey.is_empty() { hint.to_string() } else { format!("{hint}\n{hotkey}") };
-        r.on_hover_text(hint);
+        r.hint(hint);
         wanted
     }
 
