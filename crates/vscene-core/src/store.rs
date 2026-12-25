@@ -109,6 +109,13 @@ mod tests {
     }
 
     #[test]
+    fn readme_example_is_valid() {
+        let readme = include_str!("../../../README.md").replace('\r', "");
+        let example = readme.split("```toml\n").nth(1).unwrap().split("```").next().unwrap();
+        assert_eq!(parse(example).unwrap().displays["main"].active_scene.as_deref(), Some("coop"));
+    }
+
+    #[test]
     fn every_source_roundtrips() {
         let mut c = Config::default();
         let s = c.scenes.get_mut("default").unwrap();
