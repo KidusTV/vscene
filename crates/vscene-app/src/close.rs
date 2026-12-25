@@ -3,8 +3,11 @@
 //! Without a running output there is nothing to keep alive, so vscene quits. Otherwise it asks,
 //! because both answers are plausible and a wrong guess ends a stream or leaves a hidden program.
 
-use egui::{ComboBox, Context, Id, Modal, RichText, Ui};
+use egui::{Context, Id, Modal, Ui};
 use vscene_core::{Application, CloseAction, Config};
+
+use crate::fields::{self, choice};
+use crate::theme;
 
 #[derive(Default)]
 pub struct CloseDialog {
@@ -39,16 +42,16 @@ impl CloseDialog {
             return None;
         }
         let mut decision = None;
-        let modal = Modal::new(Id::new("close vscene")).show(ctx, |ui| {
+        let modal = Modal::new(Id::new("close vscene")).frame(theme::dialog(ctx)).show(ctx, |ui| {
             ui.set_width(380.0);
             ui.heading("Your output is still running");
             ui.add_space(6.0);
             ui.label("Keep it running without this window? You get the editor back by starting vscene again, or from the icon next to the clock.");
             ui.add_space(10.0);
-            ui.checkbox(&mut self.remember, "Do this every time");
+            fields::toggle(ui, "Do this every time", &mut self.remember);
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button(RichText::new("Keep running").strong()).clicked() {
+                if theme::primary(ui, "Keep running").clicked() {
                     decision = Some(Decision::Background);
                 }
                 if ui.button("Stop output and quit").clicked() {
@@ -73,19 +76,13 @@ impl CloseDialog {
 }
 
 pub fn setting(ui: &mut Ui, application: &mut Application) {
-    let name = |a| match a {
-        CloseAction::Ask => "ask me",
-        CloseAction::Background => "keep running",
-        CloseAction::Quit => "quit vscene",
-    };
-    ui.horizontal(|ui| {
-        ui.label("Closing the editor during an output:");
-        let value = &mut application.when_closed;
-        ComboBox::from_id_salt("when closed").selected_text(name(*value)).show_ui(ui, |ui| {
-            for a in [CloseAction::Ask, CloseAction::Background, CloseAction::Quit] {
-                ui.selectable_value(value, a, name(a));
-            }
-        });
+    fields::setting(ui, "When I close the editor while live", |ui| {
+        let options = [
+            (CloseAction::Ask, "Ask me"),
+            (CloseAction::Background, "Keep running"),
+            (CloseAction::Quit, "Quit vscene"),
+        ];
+        choice(ui, "when closed", &mut application.when_closed, &options);
     });
 }
 

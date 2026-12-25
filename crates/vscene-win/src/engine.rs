@@ -83,6 +83,7 @@ struct Screen {
     backdrop: Target,
     window: Option<OutputWindow>,
     output_note: String,
+    output_failed: bool,
     next_output_check: Instant,
     due: Instant,
     dirty: bool,
@@ -303,6 +304,7 @@ impl Engine<'_> {
                         config: d,
                         window: None,
                         output_note: String::new(),
+                        output_failed: false,
                         next_output_check: now,
                         due: now,
                         dirty: true,
@@ -433,6 +435,7 @@ impl Engine<'_> {
                     }
                 },
             };
+            s.output_failed = result.is_err();
             s.output_note = result.unwrap_or_else(|e| format!("{e:#}"));
         }
     }
@@ -500,6 +503,7 @@ impl Engine<'_> {
                     fps: s.fps,
                     frame_ms: s.frame_ms,
                     output: s.output_note.clone(),
+                    output_failed: s.output_failed,
                 },
             );
             for l in active_layers(&self.config, &s.config) {

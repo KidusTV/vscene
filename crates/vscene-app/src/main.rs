@@ -9,6 +9,10 @@ mod close;
 #[cfg(windows)]
 mod editor;
 #[cfg(windows)]
+mod fields;
+#[cfg(windows)]
+mod icons;
+#[cfg(windows)]
 mod painter;
 #[cfg(windows)]
 mod screen;
