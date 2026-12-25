@@ -15,13 +15,14 @@ use vscene_win::shared::{lock, UiEvent};
 use vscene_win::windows::core::{w, HSTRING};
 use vscene_win::windows::Win32::Foundation::HWND;
 use vscene_win::windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
-use vscene_win::{engine, pipe, Shared};
+use vscene_win::{desktop, engine, pipe, Shared};
 use winit::application::ApplicationHandler;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowId};
 
+use crate::close::{CloseDialog, Decision};
 use crate::editor::Editor;
 use crate::painter::{Painter, TextureStore};
 use crate::theme;
@@ -45,12 +46,20 @@ fn data_dir() -> Result<PathBuf> {
 pub fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let minimized = args.iter().any(|a| a == "--minimized");
+    if let Some(result) = crate::screen::elevated(&args) {
+        return result;
+    }
     // A second start only brings the running editor to the front.
     if pipe::request("ui.show", json!({})).is_ok() {
         return Ok(());
     }
     let store = Store { dir: data_dir()? };
+    let first_start = !store.config_path().exists();
     let (config, problem) = store.load_or_default();
+    if first_start {
+        // Otherwise the next start would count as the first one, too, if nothing is changed now.
+        let _ = vscene_core::store::save(&store.config_path(), &config);
+    }
     let hidden = minimized || config.application.start_minimized;
     let shared = Shared::new(store, config);
 
@@ -66,6 +75,8 @@ pub fn run() -> Result<()> {
 
     let mut app = App {
         editor: Editor::new(shared.clone(), problem),
+        close: CloseDialog::default(),
+        decision: None,
         shared: shared.clone(),
         proxy,
         hidden,
@@ -75,6 +86,9 @@ pub fn run() -> Result<()> {
         textures: TextureStore::default(),
         next_frame: None,
     };
+    if first_start {
+        app.editor.offer_own_screen();
+    }
     let result = events.run_app(&mut app);
     shared.quit.store(true, Ordering::Release);
     drop(app);
@@ -88,12 +102,34 @@ struct EditorWindow {
     painter: Option<Painter>,
     input: egui_winit::State,
     window: Arc<Window>,
+    /// Last capture visibility that was requested from Windows.
+    hidden_from_capture: bool,
+}
+
+impl EditorWindow {
+    fn hwnd(&self) -> Result<HWND> {
+        match self.window.window_handle()?.as_raw() {
+            RawWindowHandle::Win32(h) => Ok(HWND(h.hwnd.get() as *mut _)),
+            _ => anyhow::bail!("not a Win32 window"),
+        }
+    }
+
+    fn hide_from_capture(&mut self, hidden: bool) -> Result<()> {
+        if self.hidden_from_capture == hidden {
+            return Ok(());
+        }
+        // Remembered even if it fails, so that the error is reported once and not every frame.
+        self.hidden_from_capture = hidden;
+        desktop::set_hidden_from_capture(self.hwnd()?, hidden)
+    }
 }
 
 struct App {
     shared: Arc<Shared>,
     proxy: EventLoopProxy<UiEvent>,
     editor: Editor,
+    close: CloseDialog,
+    decision: Option<Decision>,
     hidden: bool,
     window: Option<EditorWindow>,
     tray: Option<TrayIcon>,
@@ -172,6 +208,8 @@ impl App {
         let (rgba, n) = icon_pixels();
         let attributes = Window::default_attributes()
             .with_title("vscene")
+            // Shown once it is certain whether captures may see it.
+            .with_visible(false)
             .with_window_icon(Some(winit::window::Icon::from_rgba(rgba, n, n)?))
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0))
             .with_min_inner_size(winit::dpi::LogicalSize::new(800.0, 500.0));
@@ -185,7 +223,12 @@ impl App {
             None,
             Some(8192),
         );
-        self.window = Some(EditorWindow { painter: None, input, window });
+        let mut editor = EditorWindow { painter: None, input, window, hidden_from_capture: false };
+        if let Err(e) = editor.hide_from_capture(self.shared.config().application.hide_editor_from_capture) {
+            self.editor.problem = Some(format!("{e:#}"));
+        }
+        editor.window.set_visible(true);
+        self.window = Some(editor);
         self.next_frame = Some(Instant::now());
         Ok(())
     }
@@ -197,10 +240,26 @@ impl App {
         if size.width == 0 || size.height == 0 {
             return Ok(());
         }
+        let hide = self.shared.config().application.hide_editor_from_capture;
+        if let Err(e) = w.hide_from_capture(hide) {
+            self.editor.problem = Some(format!("{e:#}"));
+        }
         let preview = lock(&self.shared.preview).clone();
         let input = w.input.take_egui_input(&w.window);
-        let editor = &mut self.editor;
-        let out = self.egui.run(input, |ctx| editor.ui(ctx, &preview));
+        let (editor, close) = (&mut self.editor, &mut self.close);
+        let mut answer = None;
+        let out = self.egui.run(input, |ctx| {
+            editor.ui(ctx, &preview);
+            answer = answer.or(close.ui(ctx));
+        });
+        if let Some((decision, remember)) = answer {
+            self.decision = Some(decision);
+            if let Some(action) = remember {
+                let (revision, mut config) = self.shared.versioned();
+                config.application.when_closed = action;
+                self.shared.replace_from(revision, config)?;
+            }
+        }
         w.input.handle_platform_output(&w.window, out.platform_output);
         self.textures.update(&out.textures_delta.set);
 
@@ -208,10 +267,7 @@ impl App {
         if let Some(gpu) = &preview.gpu {
             if !w.painter.as_ref().is_some_and(|p| Arc::ptr_eq(&p.gpu, gpu)) {
                 w.painter = None;
-                let RawWindowHandle::Win32(h) = w.window.window_handle()?.as_raw() else {
-                    anyhow::bail!("not a Win32 window")
-                };
-                w.painter = Some(Painter::new(gpu.clone(), HWND(h.hwnd.get() as *mut _))?);
+                w.painter = Some(Painter::new(gpu.clone(), w.hwnd()?)?);
                 self.textures.invalidate();
             }
         } else {
@@ -253,14 +309,13 @@ impl ApplicationHandler<UiEvent> for App {
         }
     }
 
-    fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(w) = &mut self.window else { return };
         let response = w.input.on_window_event(&w.window, &event);
         match event {
             WindowEvent::CloseRequested => {
-                // The engine keeps running in the tray.
-                self.window = None;
-                self.next_frame = None;
+                self.decision = self.close.request(&self.shared.config());
+                w.window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.frame() {
@@ -273,6 +328,14 @@ impl ApplicationHandler<UiEvent> for App {
             }
             _ if response.repaint => w.window.request_redraw(),
             _ => {}
+        }
+        match self.decision.take() {
+            Some(Decision::Background) => {
+                self.window = None;
+                self.next_frame = None;
+            }
+            Some(Decision::Quit) => event_loop.exit(),
+            None => {}
         }
     }
 

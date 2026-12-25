@@ -8,12 +8,13 @@ use egui::{
     Sense, Slider, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, WidgetType,
 };
 use vscene_core::{free_id, parse_color, Align, Config, Crop, Display, Effect, Fit, Layer, Scene, Source};
-use vscene_win::desktop;
 use vscene_win::gpu::Texture;
 use vscene_win::shared::{lock, Preview, Status, UiEvent};
 use vscene_win::Shared;
+use vscene_win::{desktop, own_screen};
 
 use crate::canvas::Canvas;
+use crate::screen::ScreenSetup;
 use crate::theme::{ACCENT, ON_WARNING, SECONDARY, SELECTED, WARNING};
 
 const SIZES: [(u32, u32); 5] = [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3840, 2160)];
@@ -25,6 +26,7 @@ pub struct Editor {
     layer: Option<String>,
     canvas: Canvas,
     profile_name: String,
+    screen: ScreenSetup,
     pub problem: Option<String>,
 }
 
@@ -92,8 +94,18 @@ impl Editor {
             layer: None,
             canvas: Canvas::default(),
             profile_name: String::new(),
+            screen: ScreenSetup::default(),
             problem,
         }
+    }
+
+    /// Suggests the own screen for the first display.
+    pub fn offer_own_screen(&mut self) {
+        let (revision, mut config) = self.shared.versioned();
+        if let Some((id, d)) = config.displays.iter_mut().next() {
+            self.screen.choose(id, d);
+        }
+        self.problem = self.shared.replace_from(revision, config).err().map(|e| format!("{e:#}"));
     }
 
     pub fn display_texture(&self, preview: &Preview) -> Option<Texture> {
@@ -158,6 +170,7 @@ impl Editor {
             }
         });
 
+        self.screen.ui(ctx, &mut config);
         if config != before {
             for s in config.scenes.values_mut() {
                 s.renumber();
@@ -172,10 +185,13 @@ impl Editor {
                 let a = &mut config.application;
                 ui.checkbox(&mut a.restore_after_boot, "Start when I sign in");
                 ui.checkbox(&mut a.start_minimized, "Start in the tray");
+                ui.checkbox(&mut a.hide_editor_from_capture, "Hide this editor from streams and screenshots");
+                crate::close::setting(ui, a);
                 ui.horizontal(|ui| {
                     ui.label("Pause hotkey");
                     text_field(ui, "privacy", &mut config.hotkeys.privacy, "none");
                 });
+                self.screen.remove_button(ui, config);
                 ui.separator();
                 if ui.button("Quit").clicked() {
                     self.shared.emit(UiEvent::Quit);
@@ -235,7 +251,8 @@ impl Editor {
             });
             if let Some(d) = config.displays.get_mut(&self.display) {
                 ui.label("Output");
-                output_menu(ui, d);
+                output_menu(ui, &self.display, d, &mut self.screen);
+                self.screen.size_hint(ui, &self.display, d);
             }
             let paused = self.shared.privacy.load(Ordering::Relaxed);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -580,16 +597,21 @@ fn source_icon(painter: &egui::Painter, r: Rect, source: &Source, color: Color32
     }
 }
 
-fn output_menu(ui: &mut Ui, d: &mut Display) {
+fn output_menu(ui: &mut Ui, id: &str, d: &mut Display, screen: &mut ScreenSetup) {
     let current = match d.output.strip_prefix("monitor:") {
+        _ if d.output == own_screen::OUTPUT => "Own screen",
         Some(_) => "Full screen on a monitor",
         None if d.output == "window" => "Window",
         None => "Off",
     };
     ComboBox::from_id_salt("output").selected_text(current).width(180.0).show_ui(ui, |ui| {
         ui.selectable_value(&mut d.output, "off".into(), "Off");
-        ui.selectable_value(&mut d.output, "window".into(), "Window (share it in Discord)");
-        for m in desktop::monitors().into_iter().filter(|m| !m.primary) {
+        ui.selectable_value(&mut d.output, "window".into(), "Window (picture only)");
+        let own = d.output == own_screen::OUTPUT;
+        if ui.selectable_label(own, "Own screen (picture and sound in Discord)").clicked() && !own {
+            screen.choose(id, d);
+        }
+        for m in desktop::monitors().into_iter().filter(|m| !m.primary && !m.is_own()) {
             ui.selectable_value(&mut d.output, format!("monitor:{}", m.id), format!("Full screen on {}", m.label()));
         }
     });

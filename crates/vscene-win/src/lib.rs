@@ -7,6 +7,7 @@ pub mod desktop;
 pub mod engine;
 pub mod gpu;
 pub mod output;
+pub mod own_screen;
 pub mod pipe;
 pub mod shared;
 pub mod text;

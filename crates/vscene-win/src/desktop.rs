@@ -1,5 +1,6 @@
 //! Lists windows and monitors and resolves the selectors stored in scenes.
 
+use anyhow::Context;
 use serde::Serialize;
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE};
@@ -37,6 +38,16 @@ pub struct MonitorInfo {
 }
 
 impl MonitorInfo {
+    /// Whether this is the screen that vscene brings along.
+    pub fn is_own(&self) -> bool {
+        self.adapter == crate::own_screen::ADAPTER
+    }
+
+    /// Left, top, right, bottom.
+    pub fn rect(&self) -> (i32, i32, i32, i32) {
+        (self.x, self.y, self.x + self.width as i32, self.y + self.height as i32)
+    }
+
     pub fn label(&self) -> String {
         let tag = match (self.primary, self.is_virtual) {
             (true, _) => " (primary)",
@@ -47,7 +58,7 @@ impl MonitorInfo {
     }
 }
 
-fn from_wide(s: &[u16]) -> String {
+pub(crate) fn from_wide(s: &[u16]) -> String {
     String::from_utf16_lossy(s.split(|c| *c == 0).next().unwrap_or_default())
 }
 
@@ -120,9 +131,22 @@ pub fn find_window<'a>(windows: &'a [WindowInfo], title: &str, process: &str) ->
     windows.iter().filter(matches).find(|w| w.title.to_lowercase() == title).or_else(|| windows.iter().find(matches))
 }
 
+/// Hides a window of this process from every capture, or shows it again. It stays visible on the
+/// screen itself.
+pub fn set_hidden_from_capture(hwnd: HWND, hidden: bool) -> anyhow::Result<()> {
+    let affinity = if hidden { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    unsafe { SetWindowDisplayAffinity(hwnd, affinity) }.context("changing the capture visibility of the editor")
+}
+
 fn display_device(name: PCWSTR, index: u32, flags: u32) -> Option<DISPLAY_DEVICEW> {
     let mut dd = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
     unsafe { EnumDisplayDevicesW(name, index, &mut dd, flags) }.as_bool().then_some(dd)
+}
+
+/// Device path and adapter name of every possible screen, including those that are switched off.
+pub fn adapters() -> Vec<(String, String)> {
+    let all = (0..).map_while(|i| display_device(PCWSTR::null(), i, 0));
+    all.map(|a| (from_wide(&a.DeviceName), from_wide(&a.DeviceString))).collect()
 }
 
 pub fn monitors() -> Vec<MonitorInfo> {
@@ -137,7 +161,7 @@ pub fn monitors() -> Vec<MonitorInfo> {
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&raw mut handles as isize));
     }
-    let adapters: Vec<_> = (0..).map_while(|i| display_device(PCWSTR::null(), i, 0)).collect();
+    let adapters = adapters();
     let mut out: Vec<MonitorInfo> = handles
         .into_iter()
         .filter_map(|handle| {
@@ -148,11 +172,8 @@ pub fn monitors() -> Vec<MonitorInfo> {
             }
             let path = from_wide(&info.szDevice);
             let device = path.trim_start_matches(r"\\.\").to_string();
-            let adapter = adapters
-                .iter()
-                .find(|a| from_wide(&a.DeviceName) == path)
-                .map(|a| from_wide(&a.DeviceString))
-                .unwrap_or_default();
+            let adapter =
+                adapters.iter().find(|(device, _)| *device == path).map(|(_, name)| name.clone()).unwrap_or_default();
             let monitor = display_device(PCWSTR(info.szDevice.as_ptr()), 0, EDD_GET_DEVICE_INTERFACE_NAME);
             let (name, id) = monitor.map(|m| (from_wide(&m.DeviceString), from_wide(&m.DeviceID))).unwrap_or_default();
             let r = info.monitorInfo.rcMonitor;
@@ -182,7 +203,7 @@ pub fn find_monitor<'a>(monitors: &'a [MonitorInfo], selector: &str) -> Option<&
     match s.as_str() {
         "" => None,
         "primary" => monitors.iter().find(|m| m.primary),
-        "virtual" => monitors.iter().find(|m| m.is_virtual),
+        "virtual" => monitors.iter().find(|m| m.is_own()).or_else(|| monitors.iter().find(|m| m.is_virtual)),
         _ => monitors
             .iter()
             .find(|m| m.id.to_lowercase() == s || m.device.to_lowercase() == s.trim_start_matches(r"\\.\"))

@@ -5,9 +5,13 @@ mod app;
 #[cfg(windows)]
 mod canvas;
 #[cfg(windows)]
+mod close;
+#[cfg(windows)]
 mod editor;
 #[cfg(windows)]
 mod painter;
+#[cfg(windows)]
+mod screen;
 #[cfg(windows)]
 mod theme;
 
