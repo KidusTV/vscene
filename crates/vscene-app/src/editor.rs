@@ -62,6 +62,8 @@ pub struct Editor {
     toggle: Toggle,
     recorder: Recorder,
     fullscreen: bool,
+    /// Height of the box for the layers, if nothing had to scroll.
+    list_height: f32,
     /// Height of the pictures of the scenes.
     tile: f32,
     /// Keys that show or hide a layer of the active scene.
@@ -103,6 +105,7 @@ impl Editor {
             toggle: Toggle::default(),
             recorder: Recorder::default(),
             fullscreen: false,
+            list_height: f32::INFINITY,
             tile: 0.0,
             layer_keys: HashMap::new(),
             thumbs: BTreeMap::new(),
@@ -208,8 +211,11 @@ impl Editor {
                 _ => None,
             })
             .collect();
-        let list = Rect::from_min_max(pos2(body.right() - width, body.top()), body.max);
-        let picture = Rect::from_min_max(body.min, pos2(list.left() - gap, body.bottom()));
+        let picture = Rect::from_min_max(body.min, pos2(body.right() - width - gap, body.bottom()));
+        // Ends with the canvas, unless that would waste much room.
+        let end = body.top() + picture.width() * shape;
+        let end = if body.bottom() - end > 40.0 { body.bottom() } else { end.min(body.bottom()) };
+        let list = Rect::from_min_max(pos2(body.right() - width, body.top()), pos2(body.right(), end));
         let display = config.displays.get(&self.display).cloned();
         let scene = scene_id.as_ref().and_then(|id| config.scenes.get_mut(id));
         match (display, scene_id.as_ref(), scene) {

@@ -15,7 +15,7 @@ use crate::fields::{choice, color_field, dropdown, number_menu, row, text_field,
 use crate::icons::{self, Icon};
 use crate::menu::{self, Pages};
 use crate::theme::Hint as _;
-use crate::theme::{self, glass, DANGER, GROUND, SECONDARY, TEXT, WARNING};
+use crate::theme::{self, glass, Space, DANGER, GROUND, SECONDARY, TEXT, WARNING};
 
 const EFFECTS: [(Effect, &str); 3] =
     [(Effect::Blackout, "Blackout"), (Effect::Pixelate, "Pixelate"), (Effect::Blur, "Blur")];
@@ -41,40 +41,74 @@ fn natural_size(source: &Source) -> Option<(f32, f32)> {
     desktop::source_size(source).map(|(w, h)| (w as f32, h as f32))
 }
 
+/// The name of a box.
+fn title(ui: &mut Ui, text: &str) {
+    let text = theme::line(ui, text, theme::medium(15.0), ui.available_width());
+    ui.label(text);
+    ui.add_space(4.0);
+}
+
+/// Six buttons over the whole width.
+fn six(ui: &mut Ui, buttons: impl FnOnce(&mut Ui, Vec2)) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let width = (ui.available_width() - 20.0) / 6.0;
+        buttons(ui, vec2(width, 32.0));
+    });
+}
+
 impl Editor {
     pub(super) fn layer_panel(&mut self, ui: &mut Ui, scene: &mut Scene, scene_id: &str, d: &Display, status: &Status) {
         let room = ui.available_rect_before_wrap();
         let ground = ui.interact(room, ui.id().with("ground"), Sense::click());
         let pages = Pages::new(&ground);
         menu::context(&ground, |ui| self.add_menu(ui, &pages, scene, d));
-        theme::card().show(ui, |ui| {
-            theme::scroll(ui, "layers", room.height() - 2.0, 16, 18.0, |ui| {
-                ui.label(RichText::new("Layers").font(theme::medium(15.0)));
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let width = (ui.available_width() - 20.0) / 6.0;
-                    for kind in KINDS {
-                        let hint = match kind {
-                            Icon::Redact => "Add a hidden area. It covers everything below it".into(),
-                            _ => format!("Add {}", kind_name(kind).to_lowercase()),
-                        };
-                        let r = theme::icon_button(ui, kind, &hint, vec2(width, 32.0), 20);
-                        self.add_on_click(ui, &r, kind, scene, d);
-                    }
-                });
-                ui.add_space(4.0);
-                self.layer_list(ui, scene, scene_id, d, status);
-                let selected = self.layer.as_ref().and_then(|id| scene.layer_index(id));
-                if let Some(i) = selected {
-                    ui.add_space(4.0);
-                    ui.separator();
-                    ui.add_space(2.0);
-                    let error = status.layers.get(&format!("{scene_id}/{}", scene.layers[i].id));
-                    self.selected_layer(ui, scene, i, d, error);
+        // Two boxes over the whole height, so the lower one ends with the canvas.
+        let gap = Space::new(ui.ctx().screen_rect()).gap;
+        let low = room.height() < 420.0;
+        let split = self.list_height.min(room.height() * if low { 0.5 } else { 0.48 }).round();
+        let list = Rect::from_min_size(room.min, vec2(room.width(), split));
+        let settings = Rect::from_min_max(pos2(room.left(), list.bottom() + gap), room.max);
+        super::region(ui, "list", list, Layout::top_down(Side::Min), |ui| {
+            ui.painter().add(theme::card().paint(list));
+            theme::scroll(ui, "layers", list.height(), 16, 18.0, |ui| self.list(ui, scene, scene_id, d, status, low));
+        });
+        super::region(ui, "settings", settings, Layout::top_down(Side::Min), |ui| {
+            ui.painter().add(theme::card().paint(settings));
+            let Some(i) = self.layer.as_ref().and_then(|id| scene.layer_index(id)) else {
+                super::centered(ui, settings.shrink(16.0), "Select a layer", FontId::proportional(14.0), SECONDARY);
+                return;
+            };
+            let id = scene.layers[i].id.clone();
+            let error = status.layers.get(&format!("{scene_id}/{id}"));
+            // Every layer starts at the top.
+            theme::scroll(ui, &format!("settings {id}"), settings.height(), 16, 18.0, |ui| {
+                if !low {
+                    title(ui, &id);
                 }
+                self.selected_layer(ui, scene, i, d, error);
             });
         });
+    }
+
+    fn list(&mut self, ui: &mut Ui, scene: &mut Scene, scene_id: &str, d: &Display, status: &Status, low: bool) {
+        // The buttons say enough where room is scarce.
+        if !low {
+            title(ui, "Layers");
+        }
+        six(ui, |ui, size| {
+            for kind in KINDS {
+                let hint = match kind {
+                    Icon::Redact => "Add a hidden area. It covers everything below it".into(),
+                    _ => format!("Add {}", kind_name(kind).to_lowercase()),
+                };
+                let r = theme::icon_button(ui, kind, &hint, size, 20);
+                self.add_on_click(ui, &r, kind, scene, d);
+            }
+        });
+        ui.add_space(4.0);
+        self.layer_list(ui, scene, scene_id, d, status);
+        self.list_height = ui.min_rect().height() + 32.0;
     }
 
     /// Offers the most useful sources in the middle of an empty canvas.
@@ -305,27 +339,31 @@ impl Editor {
         let count = scene.layers.len();
         let canvas = (d.width as f32, d.height as f32);
         let mut target = None;
-        ui.horizontal(|ui| {
-            let kind = kind_name((&scene.layers[i].source).into());
-            ui.label(RichText::new(kind).font(theme::medium(15.0)));
+        let mut copy = false;
+        let mut delete = false;
+        six(ui, |ui, size| {
             // Dragging needs a steady hand, so the order can also be changed with buttons.
-            ui.with_layout(Layout::right_to_left(Side::Center), |ui| {
-                // In line with the eye and the lock of the list.
-                ui.spacing_mut().item_spacing.x = 0.0;
-                ui.add_space(2.0);
-                let size = Vec2::splat(28.0);
-                ui.add_enabled_ui(i > 0, |ui| {
-                    if theme::icon_button(ui, Icon::MoveDown, "Move down", size, 0).clicked() {
-                        target = Some(i.saturating_sub(1));
-                    }
-                });
-                ui.add_enabled_ui(i + 1 < count, |ui| {
-                    if theme::icon_button(ui, Icon::MoveUp, "Move up", size, 0).clicked() {
-                        target = Some(i + 2);
-                    }
-                });
+            ui.add_enabled_ui(i + 1 < count, |ui| {
+                if theme::icon_button(ui, Icon::MoveUp, "Move up", size, 20).clicked() {
+                    target = Some(i + 2);
+                }
             });
+            ui.add_enabled_ui(i > 0, |ui| {
+                if theme::icon_button(ui, Icon::MoveDown, "Move down", size, 20).clicked() {
+                    target = Some(i.saturating_sub(1));
+                }
+            });
+            let l = &mut scene.layers[i];
+            if theme::icon_button(ui, Icon::Fill, "Fill the canvas", size, 20).clicked() {
+                (l.x, l.y, l.width, l.height) = (0.0, 0.0, canvas.0, canvas.1);
+            }
+            if theme::icon_button(ui, Icon::Center, "Center on the canvas", size, 20).clicked() {
+                center(l, canvas);
+            }
+            copy = theme::icon_button(ui, Icon::Copy, "Duplicate", size, 20).clicked();
+            delete = theme::colored_icon_button(ui, Icon::Trash, "Delete (Del)", size, 20, DANGER).clicked();
         });
+        ui.add_space(4.0);
         if let Some(e) = error {
             ui.colored_label(WARNING, e);
         }
@@ -335,22 +373,6 @@ impl Editor {
             ui.add_space(4.0);
             placement(ui, l);
             appearance(ui, l, canvas);
-        });
-        ui.add_space(4.0);
-        let mut copy = false;
-        let mut delete = false;
-        ui.horizontal(|ui| {
-            let size = vec2(40.0, 32.0);
-            if theme::icon_button(ui, Icon::Fill, "Fill the canvas", size, 20).clicked() {
-                (l.x, l.y, l.width, l.height) = (0.0, 0.0, canvas.0, canvas.1);
-            }
-            if theme::icon_button(ui, Icon::Center, "Center on the canvas", size, 20).clicked() {
-                center(l, canvas);
-            }
-            copy = theme::icon_button(ui, Icon::Copy, "Duplicate", size, 20).clicked();
-            ui.with_layout(Layout::right_to_left(Side::Center), |ui| {
-                delete = theme::colored_icon_button(ui, Icon::Trash, "Delete (Del)", size, 20, DANGER).clicked();
-            });
         });
         if copy {
             self.duplicate(scene, i);

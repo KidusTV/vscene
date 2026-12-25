@@ -38,7 +38,7 @@ Probleme, Rot für Löschen.
 | `toggle.rs` | Schalter zwischen live und pausiert, bewegt durch eine Feder |
 | `menu.rs` | Alle Menüs, per Schaltfläche und per Rechtsklick |
 | `editor.rs` | Aufteilung des Fensters, Hintergrundlicht, Kopfleiste, Hinweiszeile |
-| `editor/layers.rs` | Ebenen und ihre Eigenschaften, Schaltflächen in leeren Szenen |
+| `editor/layers.rs` | Box mit den Ebenen, darunter die Box mit den Eigenschaften der ausgewählten Ebene |
 | `editor/fullscreen.rs` | Bild der Szene über den ganzen Bildschirm |
 | `editor/scenes.rs` | Szenen als Kacheln, Einstellungen der Szene |
 | `editor/hotkeys.rs`, `keys.rs` | Liste der Hotkeys, Dialog zum Drücken der Tasten, Tastennamen |
