@@ -96,7 +96,7 @@ pub fn group(ui: &mut Ui) {
 fn body(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
     ui.set_width(width);
     // The layers have the longest menu, and it should fit without scrolling.
-    let height = (ui.ctx().screen_rect().height() - 24.0).min(460.0);
+    let height = (ui.ctx().screen_rect().height() - 24.0).min(500.0);
     ui.set_max_height(height);
     ui.spacing_mut().item_spacing.y = 1.0;
     theme::scroll(ui, "menu", height, 6, 14.0, content);

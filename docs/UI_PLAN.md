@@ -40,6 +40,7 @@ Probleme, Rot für Löschen.
 | `editor.rs` | Aufteilung des Fensters, Hintergrundlicht, Kopfleiste, Hinweiszeile |
 | `editor/layers.rs` | Ebenen und ihre Eigenschaften, Schaltflächen in leeren Szenen |
 | `editor/scenes.rs` | Szenen als Kacheln, Einstellungen der Szene |
+| `editor/hotkeys.rs`, `keys.rs` | Liste der Hotkeys, Dialog zum Drücken der Tasten, Tastennamen |
 | `editor/settings.rs` | Einstellungen, Profile, Display |
 | `canvas.rs` | Leinwand mit Auswahl, Ziehen und Einrasten |
 | `painter.rs` | Direct3D: Oberfläche, Hintergrundlicht, kleine Szenenbilder |

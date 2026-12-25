@@ -5,6 +5,7 @@ use egui::{
     Ui, Vec2, WidgetInfo, WidgetType,
 };
 use vscene_core::geometry::corners;
+use vscene_core::hotkey::Action;
 use vscene_core::{free_id, parse_color, Config, Display, Scene, Source};
 use vscene_win::shared::Status;
 
@@ -99,7 +100,7 @@ impl Editor {
                 let icon = Rect::from_center_size(at.center(), Vec2::splat(13.0));
                 icons::paint(ui.painter(), icon, Icon::More, TEXT);
                 theme::focus_ring(ui, &r, 7.0);
-                let r = r.on_hover_text("Name, background, hotkey, duplicate, delete");
+                let r = r.on_hover_text("Name, hotkey, background, duplicate, delete");
                 if r.clicked() {
                     self.edited = Some(id.clone());
                     self.panel = Panel::Scene(tile.rect.left() as i32);
@@ -136,9 +137,13 @@ impl Editor {
                 self.layer = None;
             }
         }
-        if menu::item(ui, Icon::Edit, "Name, hotkey, background…", "") {
+        if menu::item(ui, Icon::Edit, "Name and background…", "") {
             self.edited = Some(id.into());
             self.panel = Panel::Scene(left as i32);
+        }
+        let action = Action::Scene { scene: id.into() };
+        if menu::item(ui, Icon::Keyboard, "Hotkey…", "") {
+            self.record(action);
         }
         if menu::item(ui, Icon::Copy, "Duplicate", "") {
             let name = format!("{} copy", scene.name);
@@ -161,11 +166,11 @@ impl Editor {
         ui.add_space(6.0);
         ui.push_id(&id, |ui| {
             row(ui, "Name", 96.0, |ui| text_field(ui, "name", &mut scene.name, ""));
-            row(ui, "Hotkey", 96.0, |ui| text_field(ui, "hotkey", &mut scene.hotkey, "e.g. Ctrl+Alt+1"));
             row(ui, "Background", 96.0, |ui| color_field(ui, &mut scene.background));
         });
-        ui.add_space(8.0);
         let copy = scene.clone();
+        row(ui, "Hotkey", 96.0, |ui| self.hotkey_field(ui, config, Action::Scene { scene: id.clone() }));
+        ui.add_space(8.0);
         let alone = config.scenes.values().filter(|s| s.target_display == self.display).count() < 2;
         ui.horizontal(|ui| {
             if ui.button("Duplicate").clicked() {

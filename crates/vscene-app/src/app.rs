@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use egui::{TextureId, ViewportId};
+use egui::{Event, TextureId, ViewportId};
 use serde_json::json;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -19,12 +19,15 @@ use vscene_win::{desktop, engine, pipe, Shared};
 use winit::application::ApplicationHandler;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::keyboard::ModifiersState;
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowId};
 
 use crate::close::{CloseDialog, Decision};
 use crate::editor::Editor;
 use crate::fields::pending_input;
+use crate::keys;
 use crate::painter::{Live, Painter, TextureStore};
 use crate::theme;
 
@@ -87,6 +90,7 @@ pub fn run() -> Result<()> {
         egui: egui::Context::default(),
         textures: TextureStore::default(),
         next_frame: None,
+        modifiers: ModifiersState::default(),
     };
     if first_start {
         app.editor.offer_own_screen();
@@ -138,6 +142,7 @@ struct App {
     egui: egui::Context,
     textures: TextureStore,
     next_frame: Option<Instant>,
+    modifiers: ModifiersState,
 }
 
 /// Two overlapping screens, drawn in code so no binary asset is needed.
@@ -250,6 +255,11 @@ impl App {
         }
         let preview = lock(&self.shared.preview).clone();
         let mut input = w.input.take_egui_input(&w.window);
+        if self.editor.recording() {
+            // The keys are meant for the hotkey, not for the button that has the focus.
+            let escape = |e: &Event| matches!(e, Event::Key { key: egui::Key::Escape, .. });
+            input.events.retain(|e| escape(e) || !matches!(e, Event::Key { .. } | Event::Text(_)));
+        }
         input.events.extend(pending_input(&self.egui, || w.input.clipboard_text()));
         let (editor, close) = (&mut self.editor, &mut self.close);
         let mut answer = None;
@@ -323,6 +333,25 @@ impl ApplicationHandler<UiEvent> for App {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(w) = &mut self.window else { return };
         let response = w.input.on_window_event(&w.window, &event);
+        match &event {
+            WindowEvent::ModifiersChanged(m) => {
+                self.modifiers = m.state();
+                self.editor.hold(keys::modifiers(self.modifiers));
+            }
+            WindowEvent::Focused(false) => self.editor.stop_recording(),
+            WindowEvent::KeyboardInput { event: key, .. }
+                if key.state.is_pressed() && !key.repeat && !keys::is_modifier(key.physical_key) =>
+            {
+                let name = keys::name(&key.key_without_modifiers(), key.physical_key);
+                self.editor.press(keys::modifiers(self.modifiers), name.as_deref());
+            }
+            WindowEvent::KeyboardInput { event: key, .. }
+                if !key.state.is_pressed() && !keys::is_modifier(key.physical_key) =>
+            {
+                self.editor.release();
+            }
+            _ => {}
+        }
         match event {
             WindowEvent::CloseRequested => {
                 self.decision = self.close.request(&self.shared.config());

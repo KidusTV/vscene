@@ -5,6 +5,7 @@ use egui::{
     Stroke, TextEdit, Ui, Vec2, WidgetInfo, WidgetType,
 };
 use vscene_core::geometry::fit_into;
+use vscene_core::hotkey::Action;
 use vscene_core::{Align, Crop, Display, Effect, Fit, Layer, Scene, Source};
 use vscene_win::desktop;
 use vscene_win::shared::Status;
@@ -193,7 +194,7 @@ impl Editor {
     }
 
     /// The same menu for a layer in the list and on the canvas.
-    pub(super) fn layer_menu(&mut self, ui: &mut Ui, scene: &mut Scene, id: &str, d: &Display) {
+    pub(super) fn layer_menu(&mut self, ui: &mut Ui, scene: &mut Scene, scene_id: &str, id: &str, d: &Display) {
         let Some(i) = scene.layer_index(id) else {
             ui.close_menu();
             return;
@@ -207,6 +208,10 @@ impl Editor {
         let (icon, text) = if l.locked { (Icon::Unlock, "Unlock") } else { (Icon::Lock, "Lock") };
         if menu::item(ui, icon, text, "") {
             l.locked = !l.locked;
+        }
+        let keys = self.layer_keys.get(id).cloned().unwrap_or_default();
+        if menu::item(ui, Icon::Keyboard, "Hotkey…", &keys) {
+            self.record(Action::ToggleLayer { scene: scene_id.into(), layer: id.into() });
         }
         menu::group(ui);
         let (w, h) = (d.width as f32, d.height as f32);
@@ -274,10 +279,14 @@ impl Editor {
                     moved = Some((dragged.0.clone(), if above { i + 1 } else { i }));
                 }
             }
+            let r = match self.layer_keys.get(&l.id) {
+                Some(keys) => r.on_hover_text(format!("{keys} shows or hides it")),
+                None => r,
+            };
             menus.push((r, l.id.clone()));
         }
         for (r, id) in menus {
-            menu::context(&r, |ui| self.layer_menu(ui, scene, &id, d));
+            menu::context(&r, |ui| self.layer_menu(ui, scene, scene_id, &id, d));
         }
         ui.spacing_mut().item_spacing.y = 7.0;
         if let Some((id, slot)) = moved {

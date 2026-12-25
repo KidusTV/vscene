@@ -31,6 +31,7 @@ impl Editor {
         let (align, offset, width) = match self.panel {
             Panel::None => return,
             Panel::Settings => (Align2::RIGHT_TOP, Vec2::new(-20.0, 78.0), 400.0),
+            Panel::Hotkeys => (Align2::RIGHT_TOP, Vec2::new(-20.0, 78.0), 460.0),
             Panel::Display => (Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -60.0), 340.0),
             Panel::Scene(x) => {
                 let x = (x as f32).min(screen.width() - 410.0);
@@ -47,6 +48,7 @@ impl Editor {
                 ui.set_max_height(screen.height() - 160.0);
                 theme::scroll(ui, "panel", screen.height() - 160.0, 24, 18.0, |ui| match self.panel {
                     Panel::Settings => self.settings_panel(ui, config),
+                    Panel::Hotkeys => self.hotkeys_panel(ui, config),
                     Panel::Display => self.display_panel(ui, config),
                     Panel::Scene(_) => self.scene_panel(ui, config),
                     Panel::None => {}
@@ -65,9 +67,10 @@ impl Editor {
         toggle(ui, "Start when I sign in", &mut a.restore_after_boot);
         toggle(ui, "Start in the tray", &mut a.start_minimized);
         crate::close::setting(ui, a);
-        setting(ui, "Pause hotkey", |ui| {
-            ui.set_max_width(150.0);
-            text_field(ui, "privacy", &mut config.hotkeys.privacy, "none");
+        setting(ui, "Hotkeys", |ui| {
+            if ui.button("Choose…").clicked() {
+                self.panel = Panel::Hotkeys;
+            }
         });
         self.screen.remove_button(ui, config);
 

@@ -36,6 +36,7 @@ pub enum Icon {
     Center,
     Shape,
     Quit,
+    Keyboard,
 }
 
 impl From<&Source> for Icon {
@@ -197,6 +198,13 @@ pub fn paint(p: &Painter, area: Rect, icon: Icon, color: Color32) {
         Icon::Shape => {
             frame(1.5, 4.0, 13.0, 8.0);
             line(&[(4.5, 8.0), (11.5, 8.0)]);
+        }
+        Icon::Keyboard => {
+            frame(1.0, 3.8, 14.0, 8.6);
+            for x in [4.0, 6.7, 9.4, 12.1] {
+                p.circle_filled(at(x, 6.7), 0.75 * k, color);
+            }
+            line(&[(5.0, 9.8), (11.0, 9.8)]);
         }
         Icon::Quit => {
             line(&[(8.0, 1.8), (8.0, 7.6)]);

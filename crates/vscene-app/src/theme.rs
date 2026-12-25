@@ -23,6 +23,8 @@ pub const PAUSED: Color32 = Color32::from_rgb(255, 184, 77);
 pub const ON_PAUSED: Color32 = Color32::from_rgb(31, 19, 0);
 pub const WARNING: Color32 = Color32::from_rgb(255, 200, 116);
 pub const DANGER: Color32 = Color32::from_rgb(255, 157, 157);
+/// The top of a drawn keyboard key.
+pub const KEY: Color32 = Color32::from_rgb(46, 48, 59);
 const SHEET: Color32 = Color32::from_rgb(21, 22, 29);
 
 /// White that lets this much of the ground through, for controls on any surface.

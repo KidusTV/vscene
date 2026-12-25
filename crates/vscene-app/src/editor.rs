@@ -3,6 +3,7 @@
 //! The picture is the largest thing in the window and lights everything around it, so a look from
 //! the corner of the eye is enough to tell a running output from a paused one.
 
+mod hotkeys;
 mod layers;
 mod scenes;
 mod settings;
@@ -15,12 +16,14 @@ use egui::{
     pos2, vec2, Align, Align2, CentralPanel, Color32, Context, FontId, Frame, Galley, Layout, Mesh, Rect, RichText,
     Sense, Shape, Stroke, StrokeKind, TextureId, Ui, UiBuilder,
 };
+use vscene_core::hotkey::Action;
 use vscene_core::Config;
 use vscene_win::gpu::Texture;
 use vscene_win::shared::{lock, Preview, Status, UiEvent};
 use vscene_win::Shared;
 use vscene_win::{desktop, own_screen};
 
+use self::hotkeys::Recorder;
 use crate::canvas::Canvas;
 use crate::icons::Icon;
 use crate::menu::{self, Pages};
@@ -35,6 +38,7 @@ enum Panel {
     #[default]
     None,
     Settings,
+    Hotkeys,
     Display,
     /// Opened from the tile at this horizontal position.
     Scene(i32),
@@ -54,6 +58,9 @@ pub struct Editor {
     /// The scene in the open panel, which need not be the active one.
     edited: Option<String>,
     toggle: Toggle,
+    recorder: Recorder,
+    /// Keys that show or hide a layer of the active scene.
+    layer_keys: HashMap<String, String>,
     /// Where the painter keeps the last picture of each scene.
     thumbs: BTreeMap<String, TextureId>,
     next_thumb: u64,
@@ -89,6 +96,8 @@ impl Editor {
             panel: Panel::None,
             edited: None,
             toggle: Toggle::default(),
+            recorder: Recorder::default(),
+            layer_keys: HashMap::new(),
             thumbs: BTreeMap::new(),
             next_thumb: 16,
             remember: None,
@@ -129,6 +138,7 @@ impl Editor {
 
         CentralPanel::default().frame(Frame::NONE.fill(GROUND)).show(ctx, |ui| self.window(ui, &mut config, &status));
         self.panels(ctx, &mut config);
+        self.recorder_dialog(ctx, &mut config);
         self.screen.ui(ctx, &mut config);
         self.track_pictures(&config, &status);
 
@@ -170,6 +180,14 @@ impl Editor {
                 self.layer = None;
             }
         }
+        self.layer_keys = config
+            .bindings()
+            .into_iter()
+            .filter_map(|b| match b.action {
+                Action::ToggleLayer { scene, layer } if Some(&scene) == scene_id.as_ref() => Some((layer, b.keys)),
+                _ => None,
+            })
+            .collect();
         let width = if small { 252.0 } else { 268.0 };
         let list = Rect::from_min_max(pos2(body.right() - width, body.top()), body.max);
         let picture = Rect::from_min_max(body.min, pos2(list.left() - gap, body.bottom()));
@@ -181,7 +199,7 @@ impl Editor {
                     let (view, r) = self.canvas.ui(ui, &d, scene, &mut self.layer);
                     let pages = Pages::new(&r);
                     menu::context(&r, |ui| match self.canvas.menu.clone() {
-                        Some(layer) => self.layer_menu(ui, scene, &layer, &d),
+                        Some(layer) => self.layer_menu(ui, scene, id, &layer, &d),
                         None => self.add_menu(ui, &pages, scene, &d),
                     });
                     if scene.layers.is_empty() {
@@ -366,9 +384,10 @@ impl Editor {
         menu::group(ui);
         self.outputs(ui, config);
         menu::group(ui);
-        if menu::item(ui, Icon::Settings, "Change the hotkey…", "") {
-            self.panel = Panel::Settings;
+        if menu::item(ui, Icon::Keyboard, "Hotkey to pause…", "") {
+            self.record(Action::TogglePause);
         }
+        self.hotkeys_item(ui);
     }
 
     fn pause_item(&self, ui: &mut Ui, config: &Config) {
@@ -410,6 +429,7 @@ impl Editor {
         if menu::item(ui, icon, text, "") {
             *hide = !*hide;
         }
+        self.hotkeys_item(ui);
         if menu::item(ui, Icon::Settings, "Settings…", "") {
             self.panel = Panel::Settings;
         }
