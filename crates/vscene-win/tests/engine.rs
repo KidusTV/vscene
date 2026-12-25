@@ -257,7 +257,11 @@ fn minimized_output_keeps_running() {
         &|| {
             let _ = unsafe { ShowWindowAsync(hwnd, SW_SHOWMINNOACTIVE) };
         },
-    ] {
+    ]
+    .into_iter()
+    // Wine lets the X11 window manager activate the window again.
+    .take(if wine() { 1 } else { 2 })
+    {
         minimize();
         until("window is parked", &mut || parked());
         if GraphicsCaptureSession::IsSupported().unwrap_or(false) {
