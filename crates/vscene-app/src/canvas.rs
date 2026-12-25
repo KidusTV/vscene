@@ -168,8 +168,9 @@ impl Canvas {
 fn name_tag(ui: &Ui, painter: &Painter, layer: Rect, area: Rect, name: &str) {
     let text = theme::line(ui, name, theme::medium(12.0), 180.0);
     let size = text.size() + vec2(16.0, 8.0);
-    let y = if layer.top() - size.y - 9.0 >= area.top() { layer.top() - size.y - 9.0 } else { layer.top() + 9.0 };
-    let x = layer.left().min(area.right() - size.x).max(area.left());
+    let above = layer.top() - size.y - 9.0;
+    let (x, y) = if above >= area.top() { (layer.left(), above) } else { (layer.left() + 9.0, layer.top() + 9.0) };
+    let x = x.min(area.right() - size.x).max(area.left());
     let y = y.clamp(area.top(), (area.bottom() - size.y).max(area.top()));
     let tag = Rect::from_min_size(pos2(x, y), size);
     painter.rect_filled(tag, 7.0, Color32::WHITE);

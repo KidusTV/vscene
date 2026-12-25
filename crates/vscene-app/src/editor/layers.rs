@@ -405,7 +405,8 @@ fn source_properties(ui: &mut Ui, source: &mut Source) {
             ui.colored_label(SECONDARY, "Hide with");
             theme::segments(ui, mode, &EFFECTS);
             if *mode != Effect::Blackout {
-                let hint = "Use Blackout for passwords. Blurred text can sometimes be reconstructed.";
+                let how = if *mode == Effect::Blur { "Blurred" } else { "Pixelated" };
+                let hint = format!("Use Blackout for passwords. {how} text can sometimes be reconstructed.");
                 ui.label(RichText::new(hint).size(13.0).color(WARNING));
             }
         }
