@@ -1,0 +1,47 @@
+# An editor with a browser next to it. The top-right corner, where notifications of many
+# programs appear, is pixelated.
+version = 1
+
+[displays.main]
+name = "Coding"
+width = 2560
+height = 1440
+refresh_num = 30
+output = "window"
+
+[scenes.coding]
+name = "Coding"
+target_display = "main"
+background = "#1E1E2E"
+
+[[scenes.coding.layers]]
+id = "editor"
+source = "window"
+window_selector = ""
+process = "Code.exe"
+x = 0
+y = 0
+width = 1760
+height = 1440
+z_index = 0
+
+[[scenes.coding.layers]]
+id = "browser"
+source = "window"
+window_selector = ""
+process = "firefox.exe"
+x = 1760
+y = 0
+width = 800
+height = 1440
+z_index = 1
+
+[[scenes.coding.layers]]
+id = "hide-notifications"
+source = "redact"
+mode = "pixelate"
+x = 2060
+y = 0
+width = 500
+height = 180
+z_index = 2
