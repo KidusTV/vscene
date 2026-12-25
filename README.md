@@ -228,8 +228,6 @@ flowchart LR
 | [`vscene-app`](crates/vscene-app) | Editor and tray icon, hosts the engine |
 | [`vscene-cli`](crates/vscene-cli) | The `vscene` command |
 
-[`site/index.html`](site/index.html) is the landing page: one file without a build step.
-
 The original, more extensive design is in [architecture_plan.md](architecture_plan.md) (German). The
 current code is a simplified version of it.
 
